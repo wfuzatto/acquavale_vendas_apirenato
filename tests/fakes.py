@@ -9,6 +9,8 @@ class FakeHikCentral:
         self.next_id = 100
         self.replacement_mode = "ok"
         self.profile_update_mode = "ok"
+        self.hide_cards_in_readback = False
+        self.hide_faces_in_readback = False
         self.visitor_status_code = "0"
         self.visitor_status_error = False
 
@@ -78,7 +80,12 @@ class FakeHikCentral:
                 "personFamilyName": self.profiles[str(visitor_id)]["visitorFamilyName"]}
 
     def visitor_details(self, visitor_id):
-        return dict(self.profiles[str(visitor_id)])
+        info = dict(self.profiles[str(visitor_id)])
+        if self.hide_cards_in_readback:
+            info.pop("cards", None)
+        if self.hide_faces_in_readback:
+            info.pop("faces", None)
+        return info
 
     def visitor_status(self, visitor_id, visit_time_point):
         self.calls.append(("visitor_status", str(visitor_id), visit_time_point))

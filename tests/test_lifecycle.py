@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 
 from app.database import get_record, list_records
@@ -20,7 +22,7 @@ def form(**overrides):
 def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     hcp = FakeHikCentral()
     actor = "qa-admin"
-    data = validate_registration(form())
+    data = validate_registration(form(photo_bytes=b"\xff\xd8\xffinitial-face"))
 
     created = create_registration(hcp, data, actor)
     record = get_record(created["record_id"])
@@ -29,6 +31,9 @@ def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     assert record["status"] == "confirmed"
     assert hcp.find_appointment(record["appointment_id"], record["entry_at"],
                                 record["exit_at"], record["visitor_id"])
+    created_profile = hcp.visitor_details(record["visitor_id"])
+    assert created_profile["cards"] == [{"cardNo": "QATEST123"}]
+    assert base64.b64decode(created_profile["faces"][0]["faceData"]) == b"\xff\xd8\xffinitial-face"
 
     # Basic profile edit remains independent of a reservation and updates Visitor Information.
     edited = edit_profile(hcp, record, "QA-TROCA", "Visitante-TROCA", "QA-101-TROCA")
@@ -127,6 +132,32 @@ def test_profile_update_timeout_is_journaled_uncertain_without_blind_retry(db_pa
     with connect() as db:
         operation = db.execute("SELECT stage FROM operations WHERE action='edit_profile' ORDER BY created_at DESC LIMIT 1").fetchone()
     assert operation["stage"] == "uncertain"
+
+
+@pytest.mark.parametrize(
+    ("hidden_field", "overrides", "error_text", "operation_error"),
+    [
+        ("hide_cards_in_readback", {}, "não confirmou o cartão", "visitor_card_readback_mismatch"),
+        ("hide_faces_in_readback", {"card_number": "", "photo_bytes": b"\xff\xd8\xffqa-face"},
+         "não confirmou a foto facial", "visitor_face_readback_mismatch"),
+    ],
+)
+def test_create_does_not_confirm_when_hikcentral_omits_credentials(
+        db_path, hidden_field, overrides, error_text, operation_error):
+    hcp = FakeHikCentral()
+    setattr(hcp, hidden_field, True)
+    data = validate_registration(form(**overrides))
+
+    with pytest.raises(FlowError, match=error_text):
+        create_registration(hcp, data, "qa")
+
+    assert list_records() == []
+    with connect() as db:
+        operation = db.execute(
+            "SELECT stage,error FROM operations WHERE action='create' ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+    assert operation["stage"] == "uncertain"
+    assert operation["error"] == operation_error
 
 
 def test_profile_update_can_replace_card_and_face_without_touching_reservation(db_path):

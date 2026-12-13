@@ -58,6 +58,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 ## Fluxos implementados
 
 - Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.
+- A confirmação do cadastro valida por leitura o Visitor ID, o perfil básico e cada cartão/foto facial enviados; se o HikCentral não devolver uma credencial, a operação fica incerta e o app orienta conferência manual, sem sugerir novo envio.
 - Ingressos de 1 a 9 dias corridos, contados incluindo as datas de entrada e saída; cadastro e troca de reserva exibem a contagem e o servidor valida o limite.
 - Foto facial pode ser escolhida em JPEG ou capturada pela webcam no navegador em contexto HTTPS seguro.
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva; permite também substituir o cartão e/ou a foto facial sem alterar a reserva, com reaplicação e leitura de confirmação no HikCentral.

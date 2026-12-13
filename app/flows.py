@@ -150,6 +150,21 @@ def create_registration(hcp, data: dict, actor: str) -> dict:
             or actual_profile != expected_profile):
         operation_update(op_id, "uncertain", error="visitor_readback_mismatch")
         raise FlowError("Visitor Information não corresponde aos dados enviados. Não repita; revise no HikCentral.")
+    expected_card = str(data.get("card_number") or "").strip()
+    if expected_card:
+        observed_cards = profile.get("cards") or []
+        if not any(str(card.get("cardNo") or "").strip() == expected_card
+                   for card in observed_cards if isinstance(card, dict)):
+            operation_update(op_id, "uncertain", error="visitor_card_readback_mismatch")
+            raise FlowError("O HikCentral não confirmou o cartão enviado. Não repita o cadastro; revise Visitor Information.")
+    expected_face = (base64.b64encode(data["photo_bytes"]).decode("ascii")
+                     if data.get("photo_bytes") else "")
+    if expected_face:
+        observed_faces = profile.get("faces") or []
+        if not any(str(face.get("faceData") or "") == expected_face
+                   for face in observed_faces if isinstance(face, dict)):
+            operation_update(op_id, "uncertain", error="visitor_face_readback_mismatch")
+            raise FlowError("O HikCentral não confirmou a foto facial enviada. Não repita o cadastro; revise Visitor Information.")
     saved = {**data, "visitor_id": visitor_id, "appointment_id": appointment_id,
              "status": "confirmed"}
     try:
