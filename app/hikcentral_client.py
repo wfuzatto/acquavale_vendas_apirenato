@@ -217,38 +217,30 @@ class HikCentralClient:
                          visitor_id: str) -> dict | None:
         start = (datetime.fromisoformat(entry_at) - timedelta(days=1)).isoformat(timespec="seconds")
         end = (datetime.fromisoformat(exit_at) + timedelta(days=1)).isoformat(timespec="seconds")
-        for page in range(1, 6):
-            data = self.appointments(start, end, page)
-            rows = data.get("list") or []
-            for row in rows:
-                info = _visitor_info(row)
-                aid = str(row.get("appointRecordId") or row.get("appointID") or row.get("appointId") or "")
-                vid = str(info.get("visitorId") or info.get("visitorID") or "")
-                row_start = str(row.get("appointStartTime") or "")
-                row_end = str(row.get("appointEndTime") or "")
-                if (aid == str(appointment_id) and vid == str(visitor_id)
-                        and _same_iso_time(row_start, entry_at)
-                        and _same_iso_time(row_end, exit_at)):
-                    return row
-            if len(rows) < 100:
-                break
+        rows = self.appointments_between(start, end)["list"]
+        for row in rows:
+            info = _visitor_info(row)
+            aid = str(row.get("appointRecordId") or row.get("appointID") or row.get("appointId") or "")
+            vid = str(info.get("visitorId") or info.get("visitorID") or "")
+            row_start = str(row.get("appointStartTime") or "")
+            row_end = str(row.get("appointEndTime") or "")
+            if (aid == str(appointment_id) and vid == str(visitor_id)
+                    and _same_iso_time(row_start, entry_at)
+                    and _same_iso_time(row_end, exit_at)):
+                return row
         return None
 
     def find_appointment_by_period(self, entry_at: str, exit_at: str, visitor_id: str) -> list[dict]:
         start = (datetime.fromisoformat(entry_at) - timedelta(days=1)).isoformat(timespec="seconds")
         end = (datetime.fromisoformat(exit_at) + timedelta(days=1)).isoformat(timespec="seconds")
         matches = []
-        for page in range(1, 6):
-            data = self.appointments(start, end, page)
-            rows = data.get("list") or []
-            for row in rows:
-                info = _visitor_info(row)
-                vid = str(info.get("visitorId") or info.get("visitorID") or "")
-                row_start = str(row.get("appointStartTime") or "")
-                row_end = str(row.get("appointEndTime") or "")
-                if (vid == str(visitor_id) and _same_iso_time(row_start, entry_at)
-                        and _same_iso_time(row_end, exit_at)):
-                    matches.append(row)
-            if len(rows) < 100:
-                break
+        rows = self.appointments_between(start, end)["list"]
+        for row in rows:
+            info = _visitor_info(row)
+            vid = str(info.get("visitorId") or info.get("visitorID") or "")
+            row_start = str(row.get("appointStartTime") or "")
+            row_end = str(row.get("appointEndTime") or "")
+            if (vid == str(visitor_id) and _same_iso_time(row_start, entry_at)
+                    and _same_iso_time(row_end, exit_at)):
+                matches.append(row)
         return matches
