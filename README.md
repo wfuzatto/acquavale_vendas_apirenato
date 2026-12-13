@@ -60,7 +60,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.
 - Ingressos de 1 a 9 dias corridos, contados incluindo as datas de entrada e saída; cadastro e troca de reserva exibem a contagem e o servidor valida o limite.
 - Foto facial pode ser escolhida em JPEG ou capturada pela webcam no navegador em contexto HTTPS seguro.
-- Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva.
+- Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva; permite também substituir o cartão e/ou a foto facial sem alterar a reserva, com reaplicação e leitura de confirmação no HikCentral.
 - Troca da reserva: confirma a anterior, verifica que o visitante ainda está no status “reservado”, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
 - Cancelamento verifica o status atual no HikCentral; só remove reserva ainda “reservada” e preserva o Visitor Information. Se houver check-in, aprovação pendente ou falha na leitura de status, não apaga.
 - Busca de reservas no HikCentral pelo período de entrada/saída; fallback para o histórico local se o HikCentral estiver indisponível.

@@ -163,13 +163,21 @@ def create_registration(hcp, data: dict, actor: str) -> dict:
 
 
 def edit_profile(hcp, record: dict, first: str, last: str, apartment: str | None = None,
-                 actor: str = "system") -> dict:
+                 actor: str = "system", *, card_number: str = "",
+                 photo_bytes: bytes = b"") -> dict:
     first, last = first.strip(), last.strip()
     if not first or not last or len(first) > 64 or len(last) > 64:
         raise FlowError("Nome e sobrenome são obrigatórios (até 64 caracteres).")
     apartment = str(record.get("apartment", "") if apartment is None else apartment).strip()
     if len(apartment) > 128:
         raise FlowError("Apartamento/Remark aceita até 128 caracteres.")
+    card_number = re.sub(r"\s+", "", str(card_number or ""))
+    if card_number and not re.fullmatch(r"[A-Za-z0-9]{1,32}", card_number):
+        raise FlowError("A pulseira deve ter de 1 a 32 caracteres alfanuméricos.")
+    if photo_bytes and len(photo_bytes) > 2_000_000:
+        raise FlowError("A foto deve ter até 2 MB.")
+    if photo_bytes and not photo_bytes.startswith(b"\xff\xd8\xff"):
+        raise FlowError("Envie uma foto JPEG válida.")
     # Person update is independent of any appointment. Journal before the remote write;
     # after a timeout, the operator must reconcile rather than blindly replay the POST.
     op_id = uuid.uuid4().hex
@@ -178,7 +186,9 @@ def edit_profile(hcp, record: dict, first: str, last: str, apartment: str | None
                      requested, previous=record, visitor_id=record["visitor_id"],
                      appointment_id=record.get("appointment_id", ""))
     try:
-        hcp.update_person(record["visitor_id"], first, last, apartment)
+        hcp.update_person(record["visitor_id"], first, last, apartment,
+                          card_number=card_number or None,
+                          face_bytes=photo_bytes or None)
     except Exception as exc:
         operation_update(op_id, "uncertain", error=str(exc))
         raise FlowError("A edição foi enviada, mas não foi confirmada. Consulte Visitor Information antes de tentar novamente.") from exc
@@ -195,7 +205,7 @@ def edit_profile(hcp, record: dict, first: str, last: str, apartment: str | None
 
 def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
                         apartment: str, actor: str, *, start_time: str = "00:00:00",
-                        end_time: str = "23:59:59") -> dict:
+                        end_time: str = "23:59:59", visitor_group: str | None = None) -> dict:
     try:
         date.fromisoformat(new_entry)
         date.fromisoformat(new_exit)
@@ -208,12 +218,16 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
         raise FlowError("A nova reserva deve cobrir de 1 a 9 dias, contando as datas de entrada e saída.")
     if len(apartment.strip()) > 128:
         raise FlowError("Apartamento/Remark aceita até 128 caracteres.")
+    visitor_group = str(visitor_group or record.get("visitor_group") or "").strip()
+    if not visitor_group or len(visitor_group) > 64:
+        raise FlowError("Selecione um grupo Visitor válido para a nova reserva.")
     old = dict(record)
     op_id = uuid.uuid4().hex
     requested = apply_validity_times({**old, "entry_at": f"{new_entry}T00:00:00-03:00",
                                       "exit_at": f"{new_exit}T23:59:59-03:00"},
                                      start_time, end_time)
     requested["apartment"] = apartment.strip()
+    requested["visitor_group"] = visitor_group
     operation_create(op_id, "replace_reservation", "replacement_started", actor,
                      requested, previous=old, visitor_id=old["visitor_id"], appointment_id=old["appointment_id"])
     existing = hcp.find_appointment(old["appointment_id"], old["entry_at"], old["exit_at"], old["visitor_id"])
@@ -242,6 +256,7 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
     operation_update(op_id, "old_deleted")
     replacement_info = dict(old_info)
     replacement_info["remark"] = requested["apartment"]
+    replacement_info["visitorGroupName"] = requested["visitor_group"]
     replacement = {**old, **requested, "visitor_info": replacement_info}
     try:
         new_id = hcp.create_reservation_for_visitor(replacement, {"id": old["level_id"], "name": old["level_name"]})
@@ -249,8 +264,9 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
         if not hcp.find_appointment(new_id, requested["entry_at"], requested["exit_at"], old["visitor_id"]):
             raise FlowError("A nova reserva não foi confirmada por leitura.")
         profile = hcp.visitor_details(old["visitor_id"])
-        if str(profile.get("remark") or "").strip() != requested["apartment"]:
-            raise FlowError("A reserva foi criada, mas o apartamento/Remark do Visitor Information não confirmou.")
+        if (str(profile.get("remark") or "").strip() != requested["apartment"]
+                or str(profile.get("visitorGroupName") or "").strip() != requested["visitor_group"]):
+            raise FlowError("A nova reserva foi criada, mas o grupo Visitor ou apartamento/Remark não confirmou.")
     except Exception as exc:
         # Reconcile before any retry: the POST might have succeeded even if its response was lost.
         try:
@@ -267,9 +283,10 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
                 except Exception as check_exc:
                     operation_update(op_id, "recovery_required", error=f"{exc}; profile readback: {check_exc}")
                     raise FlowError("Nova reserva localizada, mas o Visitor Information está sem confirmação.") from check_exc
-                if str(recovered_profile.get("remark") or "").strip() != requested["apartment"]:
-                    operation_update(op_id, "recovery_required", error="replacement_remark_not_confirmed")
-                    raise FlowError("Nova reserva localizada, mas o apartamento/Remark não confirmou.") from exc
+                if (str(recovered_profile.get("remark") or "").strip() != requested["apartment"]
+                        or str(recovered_profile.get("visitorGroupName") or "").strip() != requested["visitor_group"]):
+                    operation_update(op_id, "recovery_required", error="replacement_profile_fields_not_confirmed")
+                    raise FlowError("Nova reserva localizada, mas o grupo Visitor ou apartamento/Remark não confirmou.") from exc
             else:
                 operation_update(op_id, "recovery_required", error="new_appointment_id_missing")
                 raise FlowError("Nova reserva localizada sem ID confiável. Operação requer conferência manual.") from exc

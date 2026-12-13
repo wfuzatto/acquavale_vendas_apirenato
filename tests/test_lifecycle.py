@@ -37,8 +37,11 @@ def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     assert edited["first_name"] == "QA-TROCA"
     record = get_record(record["id"])
 
-    replaced = replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", actor)
+    replaced = replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", actor,
+                                   visitor_group="Hospedes Serra")
     assert replaced["visitor_id"] == record["visitor_id"]
+    assert replaced["visitor_group"] == "Hospedes Serra"
+    assert hcp.visitor_details(record["visitor_id"])["visitorGroupName"] == "Hospedes Serra"
     assert replaced["appointment_id"] != record["appointment_id"]
     assert record["appointment_id"] not in hcp.bookings
     assert replaced["appointment_id"] in hcp.bookings
@@ -124,6 +127,22 @@ def test_profile_update_timeout_is_journaled_uncertain_without_blind_retry(db_pa
     with connect() as db:
         operation = db.execute("SELECT stage FROM operations WHERE action='edit_profile' ORDER BY created_at DESC LIMIT 1").fetchone()
     assert operation["stage"] == "uncertain"
+
+
+def test_profile_update_can_replace_card_and_face_without_touching_reservation(db_path):
+    import base64
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form(card_number="NFCOLD")), "qa")
+    record = get_record(created["record_id"])
+    appointment_id = record["appointment_id"]
+    face = b"\xff\xd8\xffqa-face"
+    edit_profile(hcp, record, "QA", "Visitante", "QA-101", "qa",
+                 card_number="NFCNEW", photo_bytes=face)
+    profile = hcp.visitor_details(record["visitor_id"])
+    assert profile["cards"] == [{"cardNo": "NFCNEW"}]
+    assert base64.b64decode(profile["faces"][0]["faceData"]) == face
+    assert appointment_id in hcp.bookings
+    assert hcp.calls.count("delete_appointment") == 0
 
 
 def test_configured_daily_access_window_is_used_for_both_dates():

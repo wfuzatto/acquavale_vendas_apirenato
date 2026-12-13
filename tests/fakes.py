@@ -58,11 +58,16 @@ class FakeHikCentral:
         self.calls.append("delete_appointment")
         self.bookings.pop(str(appointment_id), None)
 
-    def update_person(self, visitor_id, first, last, remark=""):
+    def update_person(self, visitor_id, first, last, remark="", *, card_number=None, face_bytes=None):
         self.calls.append("update_person")
         self.profiles[str(visitor_id)]["visitorGivenName"] = first
         self.profiles[str(visitor_id)]["visitorFamilyName"] = last
         self.profiles[str(visitor_id)]["remark"] = remark
+        if card_number is not None:
+            self.profiles[str(visitor_id)]["cards"] = [{"cardNo": card_number}]
+        if face_bytes is not None:
+            import base64
+            self.profiles[str(visitor_id)]["faces"] = [{"faceData": base64.b64encode(face_bytes).decode("ascii")}]
         if self.profile_update_mode == "response_lost":
             self.profile_update_mode = "ok"
             raise TimeoutError("simulated profile update response lost")

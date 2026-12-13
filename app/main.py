@@ -376,19 +376,25 @@ def edit_page(request: Request, record_id: int, user=Depends(current_user)):
     record = get_record(record_id)
     if not record:
         return RedirectResponse("/records", status_code=303)
-    return render(request, "edit.html", user, record=record)
+    groups, _ = choices()
+    if record["visitor_group"] and not any(g["name"] == record["visitor_group"] for g in groups):
+        groups.append({"id": "stored", "name": record["visitor_group"]})
+    return render(request, "edit.html", user, record=record, groups=groups)
 
 
 @app.post("/records/{record_id}/profile")
-def edit_profile_route(request: Request, record_id: int, user=Depends(current_user),
-                       csrf: str = Form(...), first_name: str = Form(...), last_name: str = Form(...),
-                       apartment: str = Form("")):
+async def edit_profile_route(request: Request, record_id: int, user=Depends(current_user),
+                             csrf: str = Form(...), first_name: str = Form(...),
+                             last_name: str = Form(...), apartment: str = Form(""),
+                             card_number: str = Form(""), photo: UploadFile | None = File(None)):
     try:
         require_csrf(request, csrf)
         record = get_record(record_id)
         if not record:
             raise FlowError("Registro local não encontrado.")
-        edit_profile(hcp(), record, first_name, last_name, apartment, user["username"])
+        photo_bytes = await photo.read(2_000_001) if photo else b""
+        edit_profile(hcp(), record, first_name, last_name, apartment, user["username"],
+                     card_number=card_number, photo_bytes=photo_bytes)
         audit(user["username"], "edit_visitor_information", str(record_id), "confirmed")
         flash(request, "message", "Visitor Information atualizado e confirmado.")
     except Exception as exc:
@@ -400,7 +406,8 @@ def edit_profile_route(request: Request, record_id: int, user=Depends(current_us
 @app.post("/records/{record_id}/reservation")
 def edit_reservation_route(request: Request, record_id: int, user=Depends(current_user),
                            csrf: str = Form(...), entry_date: str = Form(...),
-                           exit_date: str = Form(...), apartment: str = Form("")):
+                           exit_date: str = Form(...), apartment: str = Form(""),
+                           visitor_group: str = Form("")):
     try:
         require_csrf(request, csrf)
         record = get_record(record_id)
@@ -408,10 +415,15 @@ def edit_reservation_route(request: Request, record_id: int, user=Depends(curren
             raise FlowError("Registro local não encontrado.")
         if record.get("checkin_id"):
             raise FlowError("Este registro tem check-in; revise no HikCentral antes de substituir a reserva.")
+        requested_group = visitor_group.strip() or record["visitor_group"]
+        groups, _ = choices()
+        if requested_group != record["visitor_group"] and not any(g["name"] == requested_group for g in groups):
+            raise FlowError("Selecione um grupo Visitor sincronizado do HikCentral.")
         config_values = get_values()
         result = replace_reservation(hcp(), record, entry_date, exit_date, apartment, user["username"],
                                      start_time=config_values.get("validity_start", "00:00:00"),
-                                     end_time=config_values.get("validity_end", "23:59:59"))
+                                     end_time=config_values.get("validity_end", "23:59:59"),
+                                     visitor_group=requested_group)
         audit(user["username"], "replace_reservation", str(record_id), "confirmed")
         flash(request, "message", f"Reserva substituída e confirmada · novo ID {result['appointment_id']}.")
     except Exception as exc:

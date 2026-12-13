@@ -92,6 +92,7 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa", "password": "test-password-123"})
         from app.settings_store import set_values
         set_values({"group:group-1": "Hospedes Vale",
+                    "group:group-2": "Hospedes Serra",
                     "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"}),
                     "validity_start": "08:00:00", "validity_end": "18:00:00"})
         register = client.get("/register")
@@ -110,10 +111,13 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
 
         edit = client.get("/records/1/edit")
         profile = client.post("/records/1/profile", data={"csrf": csrf_from(edit),
-            "first_name": "QA-teste", "last_name": "Hospede-teste", "apartment": "QA-201-teste"}, follow_redirects=False)
+            "first_name": "QA-teste", "last_name": "Hospede-teste", "apartment": "QA-201-teste",
+            "card_number": "QA201NEW"}, files={"photo": ("face.jpg", b"\xff\xd8\xffqa-face", "image/jpeg")},
+            follow_redirects=False)
         assert profile.status_code == 303
         assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-teste"
         assert hcp.visitor_details(record["visitor_id"])["remark"] == "QA-201-teste"
+        assert hcp.visitor_details(record["visitor_id"])["cards"] == [{"cardNo": "QA201NEW"}]
 
         before_search = client.get("/records", params={"entry_from": "2026-12-20", "exit_to": "2026-12-22"})
         assert "QA-teste Hospede-teste" in before_search.text
@@ -127,7 +131,8 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
                                  "2026-12-22T23:59:59-03:00")
         edit = client.get("/records/1/edit")
         replacement = client.post("/records/1/reservation", data={"csrf": csrf_from(edit),
-            "entry_date": "2026-12-21", "exit_date": "2026-12-23", "apartment": "QA-202"},
+            "entry_date": "2026-12-21", "exit_date": "2026-12-23", "apartment": "QA-202",
+            "visitor_group": "Hospedes Serra"},
             follow_redirects=False)
         assert replacement.status_code == 303
         record = get_record(1)
@@ -135,6 +140,8 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         assert hcp.bookings[record["appointment_id"]]["start"] == "2026-12-21T08:00:00-03:00"
         assert hcp.bookings[record["appointment_id"]]["end"] == "2026-12-23T18:00:00-03:00"
         assert record["visitor_id"] in hcp.profiles
+        assert record["visitor_group"] == "Hospedes Serra"
+        assert hcp.visitor_details(record["visitor_id"])["visitorGroupName"] == "Hospedes Serra"
         assert client.get("/records", params={"entry_from": "2026-12-21", "exit_to": "2026-12-23"}).status_code == 200
 
         edit = client.get("/records/1/edit")

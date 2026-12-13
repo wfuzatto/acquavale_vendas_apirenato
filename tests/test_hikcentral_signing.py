@@ -100,6 +100,51 @@ def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
     assert len(session.calls) == 4
 
 
+def test_hikcentral_profile_edit_updates_card_and_face_before_reapplication():
+    import base64
+    face_bytes = b"\xff\xd8\xffqa-face"
+    encoded_face = base64.b64encode(face_bytes).decode("ascii")
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"code": "0", "data": ""}
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, data, headers, timeout, verify):
+            import json
+            payload = json.loads(data)
+            self.calls.append((url, payload))
+            if url.endswith("personId/personInfo"):
+                return type("R", (), {"raise_for_status": lambda _self: None,
+                    "json": lambda _self: {"code": "0", "data": {"personId": "12",
+                        "personGivenName": "QA", "personFamilyName": "Teste", "remark": "UH-4",
+                        "cards": [{"cardNo": "NFC-99"}]}}})()
+            if url.endswith("visitor/single/visitorinfo"):
+                return type("R", (), {"raise_for_status": lambda _self: None,
+                    "json": lambda _self: {"code": "0", "data": {"visitorId": "12",
+                        "visitorGivenName": "QA", "visitorFamilyName": "Teste", "remark": "UH-4",
+                        "cards": [{"cardNo": "NFC-99"}], "faces": [{"faceData": encoded_face}]}}})()
+            return Response()
+
+    session = Session()
+    client = HikCentralClient("https://hik.example", "key", "secret", session=session)
+    client.update_person("12", "QA", "Teste", "UH-4", card_number="NFC-99",
+                         face_bytes=face_bytes)
+    assert session.calls[0] == ("https://hik.example/artemis/api/resource/v1/person/single/update",
+        {"personId": "12", "personGivenName": "QA", "personFamilyName": "Teste",
+         "remark": "UH-4", "cards": [{"cardNo": "NFC-99"}]})
+    assert session.calls[1] == ("https://hik.example/artemis/api/resource/v1/person/face/update",
+        {"personId": "12", "faceData": encoded_face})
+    assert session.calls[2][0].endswith("/artemis/api/visitor/v1/auth/reapplication")
+    assert len(session.calls) == 5
+
+
 def test_profile_edit_fails_if_hikcentral_reapplication_is_rejected():
     class Response:
         def __init__(self, data):

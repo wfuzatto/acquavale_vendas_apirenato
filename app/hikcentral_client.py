@@ -198,10 +198,18 @@ class HikCentralClient:
             raise HikCentralError("O HikCentral não retornou o status do visitante.")
         return str(status)
 
-    def update_person(self, visitor_id: str, first: str, last: str, remark: str = "") -> None:
-        self.post("/artemis/api/resource/v1/person/single/update",
-                  {"personId": str(visitor_id), "personGivenName": first,
-                   "personFamilyName": last, "remark": remark})
+    def update_person(self, visitor_id: str, first: str, last: str, remark: str = "", *,
+                      card_number: str | None = None, face_bytes: bytes | None = None) -> None:
+        payload = {"personId": str(visitor_id), "personGivenName": first,
+                   "personFamilyName": last, "remark": remark}
+        if card_number is not None:
+            payload["cards"] = [{"cardNo": card_number}]
+        self.post("/artemis/api/resource/v1/person/single/update", payload)
+        expected_face = None
+        if face_bytes is not None:
+            expected_face = base64.b64encode(face_bytes).decode("ascii")
+            self.post("/artemis/api/resource/v1/person/face/update",
+                      {"personId": str(visitor_id), "faceData": expected_face})
         # Updating the central person record does not itself confirm that the new
         # person information has been applied to access-control devices.
         self.post("/artemis/api/visitor/v1/auth/reapplication",
@@ -212,10 +220,25 @@ class HikCentralClient:
                 str(observed.get("personFamilyName") or "").strip(),
                 str(observed.get("remark") or "").strip()) != (first, last, remark.strip()):
             raise HikCentralError("A ficha Person não confirmou nome, sobrenome e apartamento/Remark após a edição.")
+        if card_number is not None:
+            observed_cards = observed.get("cards") or []
+            if not any(str(card.get("cardNo") or "").strip() == card_number for card in observed_cards
+                       if isinstance(card, dict)):
+                raise HikCentralError("Visitor Information não confirmou o cartão informado após a edição.")
         if (str(visitor.get("visitorGivenName") or "").strip(),
                 str(visitor.get("visitorFamilyName") or "").strip(),
                 str(visitor.get("remark") or "").strip()) != (first, last, remark.strip()):
             raise HikCentralError("Visitor Information não confirmou nome, sobrenome e apartamento/Remark após a edição.")
+        if card_number is not None:
+            visitor_cards = visitor.get("cards") or []
+            if not any(str(card.get("cardNo") or "").strip() == card_number for card in visitor_cards
+                       if isinstance(card, dict)):
+                raise HikCentralError("Visitor Information não confirmou o cartão informado após a edição.")
+        if expected_face is not None:
+            faces = visitor.get("faces") or []
+            if not any(str(face.get("faceData") or "") == expected_face for face in faces
+                       if isinstance(face, dict)):
+                raise HikCentralError("Visitor Information não confirmou a nova foto facial após a edição.")
 
     def appointments(self, entry_at: str, exit_at: str, page: int = 1, page_size: int = 100) -> dict:
         payload = {"pageNo": page, "pageSize": page_size, "appointState": -1,
