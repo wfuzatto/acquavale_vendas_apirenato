@@ -43,7 +43,7 @@ Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execut
 .\.venv\Scripts\python.exe scripts\xampp_proxy_smoke.py --httpd C:\xampp\apache\bin\httpd.exe
 ```
 
-O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário, confere `/health`, `/setup` e o atributo `Secure` do cookie e encerra ambos os processos removendo os dados temporários.
+O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário e percorre o setup inicial, a sessão autenticada, a tela e o salvamento das configurações. Confere `/health`, o cookie `Secure`, a ausência de segredos no HTML e o armazenamento criptografado das credenciais; encerra ambos os processos e remove os dados temporários.
 
 ## Backup e atualização
 
