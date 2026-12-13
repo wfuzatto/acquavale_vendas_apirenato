@@ -80,6 +80,9 @@ def validate_registration(form: dict) -> dict:
         raise FlowError("Informe as datas no formato AAAA-MM-DD.") from exc
     if end < start:
         raise FlowError("A saída não pode ser anterior à entrada.")
+    access_days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    if not 1 <= access_days <= 9:
+        raise FlowError("O ingresso deve cobrir de 1 a 9 dias, contando as datas de entrada e saída.")
     if not first or not last or not group or not level_id or not level_name:
         raise FlowError("Preencha nome, sobrenome, grupo Visitor e nível de acesso.")
     if len(first) > 64 or len(last) > 64 or len(apartment) > 128 or len(code) > 100:
@@ -200,6 +203,9 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
         raise FlowError("Informe datas válidas no formato AAAA-MM-DD.") from exc
     if new_exit < new_entry:
         raise FlowError("A saída não pode ser anterior à entrada.")
+    access_days = (date.fromisoformat(new_exit) - date.fromisoformat(new_entry)).days + 1
+    if not 1 <= access_days <= 9:
+        raise FlowError("A nova reserva deve cobrir de 1 a 9 dias, contando as datas de entrada e saída.")
     if len(apartment.strip()) > 128:
         raise FlowError("Apartamento/Remark aceita até 128 caracteres.")
     old = dict(record)

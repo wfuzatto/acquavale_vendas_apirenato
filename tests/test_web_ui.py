@@ -95,6 +95,7 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
                     "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"}),
                     "validity_start": "08:00:00", "validity_end": "18:00:00"})
         register = client.get("/register")
+        assert 'id="ticketDays"' in register.text
         created_response = client.post("/register", data={
             "csrf": csrf_from(register), "first_name": "QA", "last_name": "Hospede",
             "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",

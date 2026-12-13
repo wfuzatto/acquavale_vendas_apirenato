@@ -58,6 +58,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 ## Fluxos implementados
 
 - Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.
+- Ingressos de 1 a 9 dias corridos, contados incluindo as datas de entrada e saída; cadastro e troca de reserva exibem a contagem e o servidor valida o limite.
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva.
 - Troca da reserva: confirma a anterior, verifica que o visitante ainda está no status “reservado”, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
 - Cancelamento verifica o status atual no HikCentral; só remove reserva ainda “reservada” e preserva o Visitor Information. Se houver check-in, aprovação pendente ou falha na leitura de status, não apaga.

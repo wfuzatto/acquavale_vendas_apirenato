@@ -10,7 +10,7 @@
 <label>Apartamento / Remark<input name="apartment" maxlength="128"></label>
 <div class="reservation-lookup wide"><label>Código completo da reserva<input id="reservationCode" name="reservation_code" maxlength="100"></label><button type="button" class="button" id="lookupReservation">Consultar reserva</button><span id="lookupStatus" role="status" aria-live="polite"></span></div>
 <label>Entrada *<input type="date" name="entry_date" required></label>
-<label>Saída / validade até *<input type="date" name="exit_date" required></label>
+<label>Saída / validade até *<input type="date" name="exit_date" required><small id="ticketDays" class="field-hint" aria-live="polite">Informe as datas para calcular os dias do ingresso (máximo 9).</small></label>
 <label>Cartão / pulseira NFC<input name="card_number" maxlength="32" autocomplete="off"></label>
 <label>Foto facial (JPEG até 2 MB)<input type="file" name="photo" accept="image/jpeg"></label>
 <div class="wide notice info">O perfil da catraca determina as faixas de horário. Selecione o nível associado às catracas desejadas.</div>
@@ -18,6 +18,9 @@
 </form></section>
 <script>
 const s=document.getElementById('levelChoice');s.addEventListener('change',()=>{const o=s.options[s.selectedIndex];document.getElementById('levelId').value=o.dataset.id||'';document.getElementById('levelName').value=o.dataset.name||'';});
+const entryDate=document.querySelector('[name="entry_date"]'), exitDate=document.querySelector('[name="exit_date"]');
+function updateTicketDays(){const hint=document.getElementById('ticketDays');if(!entryDate.value||!exitDate.value){hint.textContent='Informe as datas para calcular os dias do ingresso (máximo 9).';return;}const days=Math.round((Date.parse(exitDate.value+'T00:00:00Z')-Date.parse(entryDate.value+'T00:00:00Z'))/86400000)+1;hint.textContent=days>0?`${days} dia(s) de ingresso · permitido de 1 a 9.`:'A saída deve ser igual ou posterior à entrada.';hint.classList.toggle('error',days<1||days>9);}
+entryDate.addEventListener('change',updateTicketDays);exitDate.addEventListener('change',updateTicketDays);
 document.getElementById('lookupReservation').addEventListener('click',async()=>{
   const status=document.getElementById('lookupStatus'), button=document.getElementById('lookupReservation');
   status.textContent='Consultando…'; button.disabled=true;
@@ -30,6 +33,7 @@ document.getElementById('lookupReservation').addEventListener('click',async()=>{
     document.querySelector('[name="apartment"]').value=data.apartment||'';
     document.querySelector('[name="entry_date"]').value=data.checkin_date||'';
     document.querySelector('[name="exit_date"]').value=data.checkout_date||'';
+    updateTicketDays();
     document.getElementById('reservationCode').value=data.reservation_code||document.getElementById('reservationCode').value;
     const guestSummary=data.guest_names?.length?`Hóspedes: ${data.guest_names.join(', ')}`:`${data.guest_count||'Hóspedes não informados'} hóspede(s)`;
     status.textContent=`${guestSummary} · ${data.nights} diária(s) · confira os dados antes de cadastrar.`;
@@ -40,7 +44,8 @@ const registrationForm=document.querySelector('form[action="/register"]');
 registrationForm.addEventListener('submit',event=>{
   const name=[registrationForm.elements.first_name.value,registrationForm.elements.last_name.value].join(' ').trim();
   const level=document.getElementById('levelChoice').selectedOptions[0]?.textContent||'';
-  const summary=`Enviar ao HikCentral?\n\nVisitante: ${name}\nApartamento: ${registrationForm.elements.apartment.value||'—'}\nPeríodo: ${registrationForm.elements.entry_date.value} a ${registrationForm.elements.exit_date.value}\nGrupo: ${registrationForm.elements.visitor_group.value}\nNível: ${level}`;
+  const days=Math.round((Date.parse(registrationForm.elements.exit_date.value+'T00:00:00Z')-Date.parse(registrationForm.elements.entry_date.value+'T00:00:00Z'))/86400000)+1;
+  const summary=`Enviar ao HikCentral?\n\nVisitante: ${name}\nApartamento: ${registrationForm.elements.apartment.value||'—'}\nPeríodo: ${registrationForm.elements.entry_date.value} a ${registrationForm.elements.exit_date.value} (${days} dia(s))\nGrupo: ${registrationForm.elements.visitor_group.value}\nNível: ${level}`;
   if(!window.confirm(summary)){event.preventDefault();return;}
   const submit=registrationForm.querySelector('button[type="submit"]'); if(submit) submit.disabled=true;
 });

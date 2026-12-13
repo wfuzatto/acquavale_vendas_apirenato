@@ -74,6 +74,26 @@ def test_registration_requires_credential_and_valid_period():
         validate_registration(form(exit_date="2026-12-19"))
 
 
+def test_ticket_duration_is_one_to_nine_inclusive_calendar_days():
+    one_day = validate_registration(form(entry_date="2026-12-20", exit_date="2026-12-20"))
+    nine_days = validate_registration(form(entry_date="2026-12-20", exit_date="2026-12-28"))
+    assert one_day["entry_at"][:10] == one_day["exit_at"][:10]
+    assert nine_days["exit_at"][:10] == "2026-12-28"
+    with pytest.raises(FlowError, match="1 a 9 dias"):
+        validate_registration(form(entry_date="2026-12-20", exit_date="2026-12-29"))
+
+
+def test_reservation_replacement_rejects_more_than_nine_days_without_remote_writes(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    original_appointments = dict(hcp.bookings)
+    with pytest.raises(FlowError, match="1 a 9 dias"):
+        replace_reservation(hcp, record, "2026-12-21", "2026-12-30", "QA-102", "qa")
+    assert hcp.bookings == original_appointments
+    assert "delete_appointment" not in hcp.calls
+
+
 def test_create_journals_recovery_if_local_save_fails(db_path, monkeypatch):
     import app.flows as flows
 
