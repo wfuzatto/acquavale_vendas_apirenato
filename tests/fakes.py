@@ -1,0 +1,88 @@
+from datetime import datetime
+
+
+class FakeHikCentral:
+    def __init__(self):
+        self.bookings = {}
+        self.profiles = {}
+        self.calls = []
+        self.next_id = 100
+        self.replacement_mode = "ok"
+
+    def create_appointment(self, visitor, level):
+        self.calls.append("create_appointment")
+        self.next_id += 1
+        aid, vid = str(self.next_id), str(self.next_id + 1000)
+        profile = dict(visitor["visitor_info"])
+        profile["visitorId"] = vid
+        self.profiles[vid] = profile
+        self.bookings[aid] = {"visitor_id": vid, "start": visitor["entry_at"],
+                              "end": visitor["exit_at"], "visitor_info": profile,
+                              "level": dict(level)}
+        return aid, vid
+
+    def create_reservation_for_visitor(self, visitor, level):
+        self.calls.append("create_reservation_for_visitor")
+        if self.replacement_mode == "fail_before_create":
+            self.replacement_mode = "ok"
+            raise TimeoutError("simulated rejected request")
+        self.next_id += 1
+        aid = str(self.next_id)
+        profile = self.profiles[visitor["visitor_id"]]
+        profile.update(visitor["visitor_info"])
+        self.bookings[aid] = {"visitor_id": visitor["visitor_id"], "start": visitor["entry_at"],
+                              "end": visitor["exit_at"], "visitor_info": dict(profile),
+                              "level": dict(level)}
+        if self.replacement_mode == "response_lost":
+            self.replacement_mode = "ok"
+            raise TimeoutError("simulated lost response")
+        return aid
+
+    def find_appointment(self, appointment_id, entry_at, exit_at, visitor_id):
+        row = self.bookings.get(str(appointment_id))
+        if (row and row["visitor_id"] == str(visitor_id)
+                and row["start"] == entry_at and row["end"] == exit_at):
+            return row
+        return None
+
+    def find_appointment_by_period(self, entry_at, exit_at, visitor_id):
+        return [{"appointRecordId": aid, "visitorInfo": row["visitor_info"],
+                 "appointStartTime": row["start"], "appointEndTime": row["end"]}
+                for aid, row in self.bookings.items()
+                if row["visitor_id"] == str(visitor_id) and row["start"] == entry_at and row["end"] == exit_at]
+
+    def delete_appointment(self, appointment_id):
+        self.calls.append("delete_appointment")
+        self.bookings.pop(str(appointment_id), None)
+
+    def update_person(self, visitor_id, first, last, remark=""):
+        self.calls.append("update_person")
+        self.profiles[str(visitor_id)]["visitorGivenName"] = first
+        self.profiles[str(visitor_id)]["visitorFamilyName"] = last
+        self.profiles[str(visitor_id)]["remark"] = remark
+
+    def person_info(self, visitor_id):
+        return {"personId": str(visitor_id),
+                "personGivenName": self.profiles[str(visitor_id)]["visitorGivenName"],
+                "personFamilyName": self.profiles[str(visitor_id)]["visitorFamilyName"]}
+
+    def visitor_details(self, visitor_id):
+        return dict(self.profiles[str(visitor_id)])
+
+    def appointments(self, start, end, page=1, page_size=100):
+        self.calls.append(("appointments", start, end))
+        rows = []
+        for aid, row in self.bookings.items():
+            if start <= row["start"] <= end or start <= row["end"] <= end:
+                rows.append({"appointRecordId": aid, "appointStartTime": row["start"],
+                             "appointEndTime": row["end"], "visitorInfo": row["visitor_info"]})
+        return {"list": rows, "total": len(rows)}
+
+    def appointments_between(self, start, end):
+        return self.appointments(start, end)
+
+    def visitor_groups(self):
+        return [{"id": "group-1", "name": "Hospedes Vale"}]
+
+    def access_levels(self):
+        return [{"id": "level-1", "name": "VISITANTE_VALE", "elements": []}]

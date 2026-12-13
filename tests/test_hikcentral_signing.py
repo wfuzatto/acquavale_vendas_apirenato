@@ -1,0 +1,66 @@
+import base64
+import hashlib
+import hmac
+
+from app.hikcentral_client import HikCentralClient, _visitor_info, canonical_signature
+
+
+def test_artemis_canonical_signature_uses_exact_path_headers_and_sha256():
+    path = "/artemis/api/visitor/v2/appointment"
+    key, secret, timestamp, md5, nonce = "app-key", "app-secret", "1760000000000", "abc-md5", "nonce-1"
+    canonical = (f"POST\n*/*\n{md5}\napplication/json\n"
+                 f"x-ca-key:{key}\nx-ca-nonce:{nonce}\nx-ca-timestamp:{timestamp}\n{path}")
+    expected = base64.b64encode(hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode()
+    assert canonical_signature(path, key, secret, timestamp, md5, nonce) == expected
+
+
+def test_appointment_list_paginates_and_normalizes_wrapped_visitor_info():
+    class Client(HikCentralClient):
+        def __init__(self):
+            self.pages = []
+
+        def appointments(self, start, end, page=1, page_size=100):
+            self.pages.append((start, end, page, page_size))
+            if page == 1:
+                return {"list": [{"appointRecordId": "1"}] * 100, "total": 101}
+            return {"list": [{"appointRecordId": "101"}], "total": 101}
+
+    client = Client()
+    result = client.appointments_between("2026-12-20T00:00:00-03:00", "2026-12-31T23:59:59-03:00")
+    assert len(result["list"]) == 101
+    assert [x[2] for x in client.pages] == [1, 2]
+    assert _visitor_info({"VisitorInfoList": [{"VisitorInfo": {"visitorId": "8"}}]}) == {"visitorId": "8"}
+
+
+def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
+    class Response:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, data, headers, timeout, verify):
+            payload = __import__("json").loads(data)
+            self.calls.append((url, payload))
+            if url.endswith("person/single/update"):
+                return Response({"code": "0", "data": ""})
+            if url.endswith("personId/personInfo"):
+                return Response({"code": "0", "data": {"personId": "12", "personGivenName": "QA",
+                    "personFamilyName": "Teste", "remark": "UH-4"}})
+            return Response({"code": "0", "data": {"visitorId": "12", "visitorGivenName": "QA",
+                "visitorFamilyName": "Teste", "remark": "UH-4"}})
+
+    session = Session()
+    client = HikCentralClient("https://hik.example", "key", "secret", session=session)
+    client.update_person("12", "QA", "Teste", "UH-4")
+    assert session.calls[0][1] == {"personId": "12", "personGivenName": "QA",
+        "personFamilyName": "Teste", "remark": "UH-4"}
+    assert len(session.calls) == 3

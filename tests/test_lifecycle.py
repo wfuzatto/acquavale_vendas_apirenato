@@ -1,0 +1,119 @@
+import pytest
+
+from app.database import get_record, list_records
+from app.database import connect
+from app.flows import (FlowError, cancel_reservation, create_registration, edit_profile,
+                       replace_reservation, validate_registration, apply_validity_times)
+from tests.fakes import FakeHikCentral
+
+
+def form(**overrides):
+    data = {"first_name": "QA", "last_name": "Visitante",
+            "visitor_group": "Hospedes Vale", "level_id": "level-1",
+            "level_name": "VISITANTE_VALE", "card_number": "QATEST123",
+            "apartment": "QA-101", "reservation_code": "", "entry_date": "2026-12-20",
+            "exit_date": "2026-12-22", "photo_bytes": b""}
+    data.update(overrides)
+    return data
+
+
+def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
+    hcp = FakeHikCentral()
+    actor = "qa-admin"
+    data = validate_registration(form())
+
+    created = create_registration(hcp, data, actor)
+    record = get_record(created["record_id"])
+    assert record["visitor_id"] == created["visitor_id"]
+    assert record["appointment_id"] == created["appointment_id"]
+    assert record["status"] == "confirmed"
+    assert hcp.find_appointment(record["appointment_id"], record["entry_at"],
+                                record["exit_at"], record["visitor_id"])
+
+    # Basic profile edit remains independent of a reservation and updates Visitor Information.
+    edited = edit_profile(hcp, record, "QA-TROCA", "Visitante-TROCA", "QA-101-TROCA")
+    assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-TROCA"
+    assert hcp.visitor_details(record["visitor_id"])["remark"] == "QA-101-TROCA"
+    assert edited["first_name"] == "QA-TROCA"
+
+    replaced = replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", actor)
+    assert replaced["visitor_id"] == record["visitor_id"]
+    assert replaced["appointment_id"] != record["appointment_id"]
+    assert record["appointment_id"] not in hcp.bookings
+    assert replaced["appointment_id"] in hcp.bookings
+    saved = get_record(record["id"])
+    assert saved["appointment_id"] == replaced["appointment_id"]
+    assert saved["apartment"] == "QA-102"
+
+    # Check both boundary dates are included by entry/exit filters in local history.
+    assert list_records("2026-12-21", "2026-12-21")
+    assert list_records("2026-12-23", "2026-12-23")
+
+    cancel_reservation(hcp, saved, actor)
+    assert replaced["appointment_id"] not in hcp.bookings
+    after = get_record(record["id"])
+    assert after["status"] == "cancelled"
+    assert record["visitor_id"] in hcp.profiles
+
+
+def test_registration_requires_credential_and_valid_period():
+    with pytest.raises(FlowError, match="pulseira ou uma foto"):
+        validate_registration(form(card_number=""))
+    with pytest.raises(FlowError, match="saída não pode"):
+        validate_registration(form(exit_date="2026-12-19"))
+
+
+def test_configured_daily_access_window_is_used_for_both_dates():
+    data = validate_registration(form(entry_date="2026-12-20", exit_date="2026-12-22"))
+    configured = apply_validity_times(data, "07:30", "18:15")
+    assert configured["entry_at"] == "2026-12-20T07:30:00-03:00"
+    assert configured["exit_at"] == "2026-12-22T18:15:00-03:00"
+
+
+def test_cancel_refuses_when_reservation_cannot_be_confirmed(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    hcp.bookings.clear()
+    with pytest.raises(FlowError, match="não foi confirmada"):
+        cancel_reservation(hcp, get_record(created["record_id"]), "qa")
+
+
+def test_lost_replacement_response_is_reconciled_without_duplicate(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    hcp.replacement_mode = "response_lost"
+    replaced = replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", "qa")
+    assert replaced["appointment_id"] in hcp.bookings
+    assert record["appointment_id"] not in hcp.bookings
+    assert len(hcp.bookings) == 1
+    with connect() as db:
+        op = db.execute("SELECT stage FROM operations WHERE action='replace_reservation' ORDER BY created_at DESC LIMIT 1").fetchone()
+    assert op["stage"] == "confirmed"
+
+
+def test_operation_journal_never_stores_card_or_photo_bytes(db_path):
+    hcp = FakeHikCentral()
+    data = validate_registration(form(photo_bytes=b"\xff\xd8\xff" + b"x" * 20,
+                                      reservation_code="PRIVATE-CODE"))
+    created = create_registration(hcp, data, "qa")
+    with connect() as db:
+        row = db.execute("SELECT requested_json FROM operations WHERE action='create'").fetchone()
+    assert "QATEST123" not in row["requested_json"]
+    assert "faceData" not in row["requested_json"]
+    assert "binary omitted" not in row["requested_json"]
+    assert "PRIVATE-CODE" not in row["requested_json"]
+
+
+def test_failed_replacement_recreates_and_confirms_old_reservation(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    hcp.replacement_mode = "fail_before_create"
+    with pytest.raises(FlowError, match="reserva anterior foi recriada e confirmada"):
+        replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", "qa")
+    restored = get_record(record["id"])
+    assert restored["status"] == "confirmed"
+    assert restored["appointment_id"] != record["appointment_id"]
+    assert restored["appointment_id"] in hcp.bookings
+    assert len(hcp.bookings) == 1

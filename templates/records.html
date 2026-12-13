@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card"><div class="title-row"><div><h1>Cadastros e reservas</h1><p>Busca remota no HikCentral por período de entrada/saída</p></div><a class="primary button" href="/register">Novo cadastro</a></div>
+<form method="get" class="search-row"><label>Entrada a partir de<input type="date" name="entry_from" value="{{ entry_from }}"></label><label>Saída até<input type="date" name="exit_to" value="{{ exit_to }}"></label><label>Nome / apartamento / código<input name="term" value="{{ term }}"></label><button class="primary">Buscar</button></form>
+{% if remote_error %}<div class="notice warning">Busca remota indisponível: {{ remote_error }}. Exibindo registros locais.</div>{% endif %}
+<div class="table-wrap"><table><thead><tr><th>Visitante</th><th>Apartamento</th><th>Grupo</th><th>Entrada</th><th>Saída</th><th>Visitor ID</th><th>Reserva</th><th>Ação</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.first_name }} {{ r.last_name }}</td><td>{{ r.apartment }}</td><td>{{ r.visitor_group }}</td><td>{{ r.entry_at }}</td><td>{{ r.exit_at }}</td><td>{{ r.visitor_id }}</td><td>{{ r.appointment_id }}</td><td>{% if r.id %}<a href="/records/{{ r.id }}/edit">Abrir</a>{% else %}Remoto{% endif %}</td></tr>{% else %}<tr><td colspan="8">Nenhum registro neste período.</td></tr>{% endfor %}
+</tbody></table></div></section>{% endblock %}

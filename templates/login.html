@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card auth"><h1>Entrar</h1><p>Cadastro de Visitante · HikCentral</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Usuário<input name="username" required autocomplete="username"></label>
+<label>Senha<input type="password" name="password" required autocomplete="current-password"></label>
+<button class="primary">Acessar</button></form></section>
+{% endblock %}

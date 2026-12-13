@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ title or 'Cadastro Catraca APIRenato' }}</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar"><div><b class="brand">◆ VALE</b><span>Cadastro de visitante</span></div>
+{% if user %}<nav><a href="/register">Cadastro</a><a href="/records">Cadastros e reservas</a><a href="/settings">Configurações</a>
+<form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sair · {{ user.username }}</button></form></nav>{% endif %}</header>
+<main class="page">
+{% if message %}<div class="notice success">{{ message }}</div>{% endif %}
+{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer>APIRenato · {{ app_version or '0.1.0' }} · Integração HikCentral por API</footer>
+</body></html>

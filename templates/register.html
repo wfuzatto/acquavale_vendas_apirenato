@@ -1,0 +1,40 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card"><div class="title-row"><div><h1>Novo cadastro</h1><p>Dados do visitante e período de acesso</p></div><a class="button" href="/settings">Configurar conexões</a></div>
+{% if not groups or not levels %}<div class="notice warning">Sincronize os grupos e níveis em Configurações antes de cadastrar.</div>{% endif %}
+<form method="post" action="/register" enctype="multipart/form-data" class="form-grid">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Nome *<input name="first_name" required maxlength="64"></label>
+<label>Sobrenome *<input name="last_name" required maxlength="64"></label>
+<label>Grupo Visitor *<select name="visitor_group" required><option value="">Selecione</option>{% for g in groups %}<option value="{{ g.name }}" {% if preferred_group == g.name %}selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+<label>Nível de acesso *<select id="levelChoice" required><option value="">Selecione</option>{% for level in levels %}<option data-id="{{ level.id }}" data-name="{{ level.name }}">{{ level.name }}</option>{% endfor %}</select><input type="hidden" name="level_id" id="levelId"><input type="hidden" name="level_name" id="levelName"></label>
+<label>Apartamento / Remark<input name="apartment" maxlength="128"></label>
+<div class="reservation-lookup wide"><label>Código completo da reserva<input id="reservationCode" name="reservation_code" maxlength="100"></label><button type="button" class="button" id="lookupReservation">Consultar reserva</button><span id="lookupStatus" role="status" aria-live="polite"></span></div>
+<label>Entrada *<input type="date" name="entry_date" required></label>
+<label>Saída / validade até *<input type="date" name="exit_date" required></label>
+<label>Cartão / pulseira NFC<input name="card_number" maxlength="32" autocomplete="off"></label>
+<label>Foto facial (JPEG até 2 MB)<input type="file" name="photo" accept="image/jpeg"></label>
+<div class="wide notice info">O perfil da catraca determina as faixas de horário. Selecione o nível associado às catracas desejadas.</div>
+<div class="wide"><button class="primary">Conferir e cadastrar</button></div>
+</form></section>
+<script>
+const s=document.getElementById('levelChoice');s.addEventListener('change',()=>{const o=s.options[s.selectedIndex];document.getElementById('levelId').value=o.dataset.id||'';document.getElementById('levelName').value=o.dataset.name||'';});
+document.getElementById('lookupReservation').addEventListener('click',async()=>{
+  const status=document.getElementById('lookupStatus'), button=document.getElementById('lookupReservation');
+  status.textContent='Consultando…'; button.disabled=true;
+  try {
+    const body=new URLSearchParams({csrf:document.querySelector('input[name="csrf"]').value,reservation_code:document.getElementById('reservationCode').value});
+    const response=await fetch('/reservation/lookup',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    const data=await response.json(); if(!response.ok) throw new Error(data.error||'Consulta recusada.');
+    const parts=(data.guest_name||'').trim().split(/\s+/); if(parts[0]) document.querySelector('[name="first_name"]').value=parts.shift();
+    if(parts.length) document.querySelector('[name="last_name"]').value=parts.join(' ');
+    document.querySelector('[name="apartment"]').value=data.apartment||'';
+    document.querySelector('[name="entry_date"]').value=data.checkin_date||'';
+    document.querySelector('[name="exit_date"]').value=data.checkout_date||'';
+    document.getElementById('reservationCode').value=data.reservation_code||document.getElementById('reservationCode').value;
+    const guestSummary=data.guest_names?.length?`Hóspedes: ${data.guest_names.join(', ')}`:`${data.guest_count||'Hóspedes não informados'} hóspede(s)`;
+    status.textContent=`${guestSummary} · ${data.nights} diária(s) · confira os dados antes de cadastrar.`;
+  } catch(error) { status.textContent=error.message; }
+  finally { button.disabled=false; }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card"><h1>Configurações</h1><p>Conexões, segurança e valores padrão do serviço web.</p>
+<form method="post" action="/settings" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<h2 class="wide">HikCentral OpenAPI</h2>
+<label>URL HTTPS<input name="hik_url" value="{{ values.get('hik_url','') }}" placeholder="https://hikcentral.interno:443" required></label>
+<label>AppKey<input name="hik_key" value="{{ values.get('hik_key','') }}" required></label>
+<label>AppSecret<input type="password" name="hik_secret" value="" placeholder="{% if 'hik_secret' in secret_saved %}Credencial salva — em branco mantém{% else %}Informe o AppSecret{% endif %}"></label>
+<label>Arquivo CA PEM no servidor (opcional)<input name="hik_ca_file" value="{{ values.get('hik_ca_file','') }}"></label>
+<h2 class="wide">API Renato / Expresso</h2>
+<label>URL para obter token<input name="renato_token_url" value="{{ values.get('renato_token_url','') }}" placeholder="https://vale.expresso.app/api/obter_token"></label>
+<label>URL de consulta por código completo<input name="renato_reservation_url" value="{{ values.get('renato_reservation_url','') }}" placeholder="https://vale.expresso.app/api/reserva"></label>
+<label>CPF de integração<input name="renato_cpf" value="" placeholder="{% if 'renato_cpf' in secret_saved %}Credencial salva — em branco mantém{% else %}Informe o CPF de integração{% endif %}"></label>
+<label>Senha de integração<input type="password" name="renato_password" value="" placeholder="{% if 'renato_password' in secret_saved %}Credencial salva — em branco mantém{% else %}Informe a senha de integração{% endif %}"></label>
+<h2 class="wide">Padrões de cadastro</h2>
+<label>Grupo Visitor inicial<input name="preferred_group" value="{{ values.get('preferred_group','') }}"></label>
+<label>Validade diária — início<input type="time" name="validity_start" value="{{ values.get('validity_start','00:00:00')[:5] }}" step="1"></label>
+<label>Validade diária — fim<input type="time" name="validity_end" value="{{ values.get('validity_end','23:59:59')[:5] }}" step="1"></label>
+<div class="wide"><button class="primary">Salvar configurações</button></div></form>
+<div class="settings-actions"><form method="post" action="/settings/sync-hikcentral"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Testar HikCentral e carregar grupos/níveis</button></form>
+<form method="post" action="/settings/test-renato"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Código de reserva completo<input name="reservation_code" required></label><button class="button">Testar API Renato</button></form></div>
+<h2>Catálogo carregado</h2><div class="catalog"><div><b>Grupos Visitor</b><ul>{% for g in groups %}<li>{{ g.value }}</li>{% else %}<li>Ainda não sincronizado</li>{% endfor %}</ul></div><div><b>Níveis Visitor</b><ul>{% for l in levels %}<li>{{ l.value }}</li>{% else %}<li>Ainda não sincronizado</li>{% endfor %}</ul></div></div>
+</section>{% endblock %}

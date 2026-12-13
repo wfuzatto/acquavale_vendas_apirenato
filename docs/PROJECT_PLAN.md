@@ -1,0 +1,109 @@
+# Projeto: Cadastro Catraca Web — APIRenato
+
+**Status:** desenvolvimento em andamento em checkout separado do EXE. Ainda não homologado em HikCentral real nem implantado.
+**Repositório alvo:** [wfuzatto/acquavale_vendas_apirenato](https://github.com/wfuzatto/acquavale_vendas_apirenato), atualmente vazio.
+
+## 1. Objetivo
+
+Criar do zero uma aplicação web para cadastro de visitantes e reservas no HikCentral, usando a API de consulta de reservas do Renato. A equipe acessa uma URL no navegador; a interface é atualizada centralmente, sem compilar e distribuir um executável a cada versão.
+
+**Objetivo de conclusão:** desenvolver, configurar, documentar, validar e entregar o sistema web funcional de ponta a ponta, incluindo cadastro, edição de perfil e reserva, cancelamento, busca por datas de entrada e saída, configuração, QA automatizado e homologação operacional. A busca por UH/apartamento fica fora da primeira entrega; os dados de QA serão informados manualmente ou por código de reserva.
+
+O projeto não copiará arquivos, classes, funções ou testes da aplicação EXE. Vamos usar somente o conhecimento do fluxo operacional, do contrato da API Renato e da autenticação OpenAPI HikCentral para implementar uma solução nova.
+
+## 2. O que já foi verificado
+
+- O repositório `acquavale_vendas_apirenato` está vazio.
+- O backend AcquaVale Vendas usa PHP/MySQL. A consulta de reserva existente é uma rota JSON, mas depende de sessão web/CSRF; a API de integração usa uma chave Bearer estática.
+- O cliente Expresso do backend faz `POST /api/obter_token` com CPF/senha e depois `POST /api/reserva` com o token e o **código completo** da reserva. Os dados retornados podem conter hóspedes, apartamento/UH e datas.
+- A API atual não busca reserva por apartamento: o Expresso só consulta pelo código completo; o apartamento é um dado retornado depois. As sugestões antigas do iPlate procuram código/nome, não UH. A busca por apartamento precisa de um endpoint oficial ou de uma fonte autorizada de reservas que permita filtrar por UH.
+- A chamada ao HikCentral usa HTTPS e assinatura Artemis HMAC-SHA256 por requisição (`x-ca-key`, nonce, timestamp em milissegundos, `Content-MD5`, assinatura e caminho exato). O fluxo de cadastro cria a reserva de Visitor com `visitorInfoList`, recebe `appointRecordId`/`visitorId` e, conforme a configuração, pode executar check-in em chamada separada.
+- O HikCentral precisa estar alcançável pela rede onde o backend web rodar. Publicar o site em uma hospedagem externa sem VPN/conectividade até a rede local não permitirá cadastrar visitantes.
+
+Referências lidas: [cliente Expresso](https://github.com/wfuzatto/iplate/blob/main/backend/lib/ExpressoReservationClient.php), [busca do iPlate](https://github.com/wfuzatto/iplate/blob/main/backend/api/reservation-search.php), [API AcquaVale](https://github.com/wfuzatto/acquavale_vendas/blob/main/docs/API.md), [guia oficial OpenAPI HikCentral](https://enpinfo.hikvision.com/hkwsen/unzip/20260723200832_95640_doc/index.html), [integração HikCentral](https://tpp.hikvision.com/HCPIntegration).
+
+## 3. Arquitetura proposta
+
+Aplicação web em **Python 3.13 + FastAPI**, com páginas HTML/CSS/JavaScript próprias e banco SQLite transacional para a operação de recepção. Será hospedada como serviço em uma máquina/servidor dentro da rede do HikCentral. Toda chamada externa será feita pelo servidor; navegador não receberá AppSecret, senha Expresso, API key do backend ou token permanente. Não haverá empacotamento do cliente como EXE.
+
+```text
+Navegador (HTTPS)
+  └─ sessão web protegida + CSRF
+       └─ aplicação APIRenato (FastAPI, na rede local)
+            ├─ cliente da API Renato (JSON, token obtido no servidor)
+            ├─ cliente novo HikCentral (HTTPS + Artemis HMAC por POST)
+            └─ SQLite (usuários, configurações, auditoria e operações pendentes)
+```
+
+**Condição de hospedagem:** antes da implementação, confirmar um host web com rota de rede até o HikCentral e HTTPS válido para webcam. O primeiro MVP não depende de MySQL; usa SQLite local com backup operacional. Se não houver um servidor interno disponível, será necessário instalar o serviço web em um computador/servidor local sempre ligado ou desenhar um conector de rede separado.
+
+## 4. Autenticação e credenciais
+
+- A autenticação existente do AcquaVale Vendas não é OAuth 2.0: hoje usa uma API key Bearer estática; o cliente Expresso usa o token retornado por `/api/obter_token`. O projeto web terá login de operador por sessão protegida (`HttpOnly`, `Secure`, `SameSite`), com perfis e auditoria.
+- A API Renato atual não oferece OAuth 2.0. O serviço web guardará a credencial Bearer de integração no servidor, se necessária, e executará no servidor o fluxo Expresso `POST /api/obter_token` com CPF/senha → token → `POST /api/reserva`. Não apresentar esse fluxo como OAuth nem expor credenciais/tokens no navegador. Se existir um servidor OAuth oficial separado para o Renato, sua URL e grant deverão ser configurados antes de integração.
+- A chamada ao HikCentral não usa OAuth: cada POST é assinado com Artemis HMAC e timestamp/nonce novos. Configurar relógio sincronizado e TLS confiável.
+- AppKey/AppSecret do HikCentral ficam no servidor, em configuração fora do diretório público ou variáveis de ambiente. Não desativar validação TLS; CA ou certificado aprovado deve ser configurado.
+
+## 5. Fluxos de tela e operação
+
+1. **Entrar e conectar:** autenticar operador; backend testa conexão com Renato e HikCentral e mostra estados separados.
+2. **Reserva (primeira entrega):** informar dados manualmente ou consultar pelo código completo. O servidor executa token Renato e reserva por POST; a tela preenche hóspede principal, quantidade de hóspedes, UH e datas, calcula as diárias e deixa a conferência ao operador. Sem busca por apartamento/UH nesta entrega.
+3. **Preencher cadastro:** após seleção, preencher os campos que a API forneceu; operador confere, adiciona foto facial e/ou pulseira, escolhe grupo Visitor e níveis configurados para a unidade.
+4. **Confirmar envio:** mostrar claramente visitante, grupo, validade e níveis. O perfil da catraca continua responsável pelas faixas de horário; a aplicação não vai inventar validação de horário por catraca. Ingresso de 1 a 9 dias e validade diária integral seguem a regra operacional já definida.
+5. **Criar:** enviar a reserva/Visitor Information ao HikCentral uma vez; persistir estado da operação antes do POST; guardar IDs retornados. Só executar check-in se essa opção estiver habilitada.
+6. **Confirmar:** consultar o HikCentral por leitura para conferir Visitor ID, reserva e campos essenciais. Em timeout após escrita, marcar como “resultado incerto”, consultar antes de permitir nova tentativa e nunca repetir POST automaticamente.
+7. **Editar:** informações básicas atualizam o Visitor Information independente de haver reserva. Se a reserva mudar, substituir o agendamento (excluir o anterior e criar outro com os dados novos), mantendo o mesmo Visitor Information. Antes de apagar, reler e confirmar ID/período; persistir o estado e dados anteriores. Depois, criar uma única reserva nova e confirmar por leitura. Se falhar, registrar recuperação assistida; nunca repetir às cegas nem apagar o perfil.
+8. **Cancelar agendamento:** excluir somente a reserva selecionada; manter Visitor Information e histórico. Impedir cancelamento de reserva com check-in quando o HikCentral não permitir.
+9. **Histórico:** buscar por hóspede, apartamento/Remark, período, estado e IDs HikCentral; exibir ações permitidas conforme a reserva/check-in selecionados.
+
+## 6. Decisões de produto pendentes
+
+1. **Fonte da busca por apartamento:** endpoint oficial do Renato com filtro por UH ou acesso autorizado à base da hotelaria e seu esquema. A API verificada hoje não fornece esse filtro. Sem essa fonte, não é possível preencher reserva apenas digitando apartamento.
+2. **Checkout:** uma reserva de 10 a 12 são 2 diárias, mas não define se o acesso segue válido durante todo o dia 12. Essa regra altera `visitEndTime` no HikCentral e precisa ser definida antes do teste operacional.
+3. **Lista de hóspedes:** confirmar se o provedor retorna os nomes individuais. O retorno atualmente normalizado garante nome principal/contagem, não necessariamente todos os nomes.
+4. **Infraestrutura:** endereço e máquina onde o site rodará, alcance de rede ao HikCentral, certificado HTTPS, volume e rotina de backup do SQLite e política de contas de operador.
+5. **NFC:** webcam funciona no navegador em HTTPS; o ACR122U usa PC/SC e não é atendido com segurança por Web NFC desktop. Para manter leitura automática NFC será necessário um conector local pequeno; sem ele, o campo pode permanecer digitável. Essa escolha não impede o sistema web básico.
+
+## 7. Segurança, integridade e recuperação
+
+- HTTPS obrigatório; sessão e CSRF no site; autorização por perfil; rate limit na busca; logs sem senha, token, AppSecret, CPF, foto ou corpo integral da reserva.
+- Segredos fora do diretório público e nunca no HTML/JavaScript, Git ou banco sem proteção.
+- Banco local para trilha de operação e recuperação: estados `started`, `appointment_created`, `profile_updated`, `checkin_created`, `confirmed`, `failed/uncertain`; gravação transacional antes de qualquer escrita remota.
+- Chave de idempotência interna por ação, verificação remota antes de repetir uma escrita, auditoria com operador/hora/IDs e política de retenção para fotos e dados pessoais.
+- Isolamento total do programa EXE e do atualizador `catraca_vale`; este projeto terá identidade, URL, dados, credenciais e deploy próprios.
+
+## 8. Plano de desenvolvimento e testes
+
+1. Preparar estrutura limpa e documentação no repositório vazio; não importar código do EXE. Usar Python/FastAPI, que está disponível no host de desenvolvimento; o processo ficará rodando como serviço web.
+2. Criar autenticação, tela de configurações e diagnóstico (API Renato, HikCentral, TLS, grupos e níveis).
+3. Criar o cliente Renato e consulta por código completo com token no servidor, sem busca por apartamento nesta entrega. Cobrir token, expiração, timeout e erros usando fixtures.
+4. Criar o cliente HikCentral do zero e testar assinatura HMAC, payloads, TLS, respostas e confirmações por leitura com transporte simulado.
+5. Implementar cadastro de Visitor Information e reserva com persistência de estado para recuperar falhas.
+6. Implementar edição de Visitor Information independente da reserva, substituição de reserva por exclusão + nova criação, cancelamento apenas do agendamento e busca por datas de entrada/saída.
+7. Executar QA sintético de: cadastro completo; alteração de todos os campos básicos; alteração de datas; exclusão da reserva antiga e criação/confirmação da nova; cancelamento preservando perfil; busca por entrada e por saída; configurações/conexão; timeout, duplicidade e recuperação.
+8. Homologar no HikCentral com visitantes sintéticos, conferir as gravações por leitura e limpar somente os dados criados para o QA.
+9. Revisar segurança/privacidade, documentar instalação, backup e atualização, e implantar em host interno HTTPS.
+
+### Evidência do estado atual
+
+- Aplicação e telas de login/configuração/cadastro/histórico/edição foram criadas no repositório local isolado.
+- A consulta por código completo da reserva agora chama os dois POSTs Expresso no servidor e preenche nome principal, UH, entrada, saída e diárias; não consulta por UH. A API conhecida fornece contagem, mas não garante nomes individuais de todos os hóspedes.
+- A busca remota por período lê páginas do HikCentral, e a operação registra estados sem guardar cartão, foto, código da reserva, token, CPF ou senhas no diário.
+- QA sintético mais recente: 15 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, consulta Renato simulada, recuperação de troca, horários configuráveis, paginação e assinatura.
+- O teste de integração real não foi executado: este checkout não tem credenciais nem catálogo HikCentral configurados, e não há confirmação de host com rota à rede local. Não reutilizar credenciais do EXE; configurar uma credencial própria após disponibilização.
+- O checkout ainda não foi commitado/publicado. A regra de acesso na data de checkout e o servidor de produção continuam pendentes.
+
+## 9. Critérios de aceite
+
+- Usuário acessa o site de outra estação autorizada sem instalar ou compilar o aplicativo desktop.
+- A primeira entrega permite cadastro/teste sem busca por apartamento; busca por UH fica explicitamente fora do escopo inicial.
+- A criação gera uma única reserva e Visitor ID, e uma leitura posterior confirma os campos no HikCentral.
+- Edição básica não exige reserva; mudança de datas substitui somente a reserva; cancelamento remove somente o agendamento.
+- Falha de autenticação, token expirado, indisponibilidade, resposta incompleta e escrita incerta aparecem separadamente; reenvio não cria duplicidade.
+- Segredos não chegam ao navegador e nenhuma operação depende de HTML automatizado ou controle do Chrome.
+
+## Dependências para homologação e etapas futuras
+
+- Busca por UH/apartamento requer endpoint ou fonte de reservas que ofereça esse filtro; fica fora do escopo inicial, conforme instrução.
+- Definir se o acesso abrange a data do checkout antes de homologar essa regra de validade.
+- Disponibilizar host dentro da rede do HikCentral, HTTPS e credenciais de integração para homologação.

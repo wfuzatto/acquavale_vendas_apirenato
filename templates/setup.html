@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card auth"><h1>Configuração inicial</h1><p>Crie o primeiro usuário administrador.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Usuário<input name="username" required maxlength="80" autocomplete="username"></label>
+<label>Senha (mínimo 12 caracteres)<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+<button class="primary">Criar administrador</button></form></section>
+{% endblock %}

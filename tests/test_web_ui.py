@@ -1,0 +1,101 @@
+import re
+import json
+
+from fastapi.testclient import TestClient
+
+from app import config
+from app import main
+from app.main import app
+from app.database import get_record
+from tests.fakes import FakeHikCentral
+
+
+def csrf_from(response):
+    match = re.search(r'name="csrf" value="([^"]+)"', response.text)
+    assert match, response.text[:500]
+    return match.group(1)
+
+
+def test_first_setup_login_and_configuration_screen(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    with TestClient(app) as client:
+        page = client.get("/setup")
+        assert page.status_code == 200
+        response = client.post("/setup", data={"csrf": csrf_from(page),
+            "username": "qa-admin", "password": "long-test-password"}, follow_redirects=False)
+        assert response.status_code == 303
+        settings = client.get("/settings")
+        assert settings.status_code == 200
+        assert "qa-secret" not in settings.text
+        assert "qa-password" not in settings.text
+        assert "HikCentral OpenAPI" in settings.text
+        assert "API Renato / Expresso" in settings.text
+        csrf = csrf_from(settings)
+        saved = client.post("/settings", data={"csrf": csrf,
+            "hik_url": "https://hik.example", "hik_key": "qa-key",
+            "hik_secret": "qa-secret", "renato_cpf": "12345678900",
+            "renato_password": "qa-password", "validity_start": "00:00:00",
+            "validity_end": "23:59:59"}, follow_redirects=False)
+        assert saved.status_code == 303
+        settings = client.get("/settings")
+        assert settings.status_code == 200
+        monkeypatch.setattr(main, "renato", lambda: type("Lookup", (), {
+            "lookup_code": lambda _self, code: {"reservation_code": code, "guest_name": "QA Teste",
+                "guest_names": ["QA Teste"], "guest_count": 1, "apartment": "B-204",
+                "checkin_date": "2026-12-20", "checkout_date": "2026-12-21", "nights": 1}})())
+        lookup = client.post("/reservation/lookup", data={"csrf": csrf_from(settings),
+            "reservation_code": "RSV-QA"})
+        assert lookup.status_code == 200
+        assert lookup.json()["guest_name"] == "QA Teste"
+
+
+def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    hcp = FakeHikCentral()
+    monkeypatch.setattr(main, "hcp", lambda: hcp)
+    with TestClient(app) as client:
+        setup = client.get("/setup")
+        client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa", "password": "test-password-123"})
+        from app.settings_store import set_values
+        set_values({"group:group-1": "Hospedes Vale",
+                    "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"}),
+                    "validity_start": "08:00:00", "validity_end": "18:00:00"})
+        register = client.get("/register")
+        created_response = client.post("/register", data={
+            "csrf": csrf_from(register), "first_name": "QA", "last_name": "Hospede",
+            "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
+            "apartment": "QA-201", "reservation_code": "QA-CODE", "entry_date": "2026-12-20",
+            "exit_date": "2026-12-22", "card_number": "QA201"}, follow_redirects=False)
+        assert created_response.status_code == 303
+        record = get_record(1)
+        assert record["visitor_id"] in hcp.profiles
+        assert hcp.bookings[record["appointment_id"]]["start"] == "2026-12-20T08:00:00-03:00"
+        assert hcp.bookings[record["appointment_id"]]["end"] == "2026-12-22T18:00:00-03:00"
+
+        edit = client.get("/records/1/edit")
+        profile = client.post("/records/1/profile", data={"csrf": csrf_from(edit),
+            "first_name": "QA-teste", "last_name": "Hospede-teste", "apartment": "QA-201-teste"}, follow_redirects=False)
+        assert profile.status_code == 303
+        assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-teste"
+        assert hcp.visitor_details(record["visitor_id"])["remark"] == "QA-201-teste"
+
+        before_search = client.get("/records", params={"entry_from": "2026-12-20", "exit_to": "2026-12-22"})
+        assert "QA-teste Hospede-teste" in before_search.text
+        edit = client.get("/records/1/edit")
+        replacement = client.post("/records/1/reservation", data={"csrf": csrf_from(edit),
+            "entry_date": "2026-12-21", "exit_date": "2026-12-23", "apartment": "QA-202"},
+            follow_redirects=False)
+        assert replacement.status_code == 303
+        record = get_record(1)
+        assert record["appointment_id"] in hcp.bookings
+        assert hcp.bookings[record["appointment_id"]]["start"] == "2026-12-21T08:00:00-03:00"
+        assert hcp.bookings[record["appointment_id"]]["end"] == "2026-12-23T18:00:00-03:00"
+        assert record["visitor_id"] in hcp.profiles
+        assert client.get("/records", params={"entry_from": "2026-12-21", "exit_to": "2026-12-23"}).status_code == 200
+
+        edit = client.get("/records/1/edit")
+        cancelled = client.post("/records/1/cancel", data={"csrf": csrf_from(edit)}, follow_redirects=False)
+        assert cancelled.status_code == 303
+        assert get_record(1)["status"] == "cancelled"
+        assert record["appointment_id"] not in hcp.bookings
+        assert record["visitor_id"] in hcp.profiles

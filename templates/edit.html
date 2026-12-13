@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block content %}
+<section class="card"><h1>Editar cadastro · Visitor {{ record.visitor_id }}</h1>
+<p>As informações básicas são atualizadas no perfil, mesmo sem reserva. Alterar datas/apartamento substitui apenas a reserva vinculada.</p>
+<h2>Visitor Information</h2><form method="post" action="/records/{{ record.id }}/profile" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Nome<input name="first_name" value="{{ record.first_name }}" required></label><label>Sobrenome<input name="last_name" value="{{ record.last_name }}" required></label><label>Apartamento / Remark<input name="apartment" value="{{ record.apartment }}" maxlength="128"></label><div class="wide"><button class="primary">Salvar informações básicas</button></div></form>
+<h2>Substituir reserva</h2><p>O sistema confirma a antiga, exclui somente o agendamento e cria uma nova reserva vinculada ao mesmo Visitor Information.</p>
+<form method="post" action="/records/{{ record.id }}/reservation" class="form-grid"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Nova entrada<input type="date" name="entry_date" value="{{ record.entry_at[:10] }}" required></label><label>Nova saída<input type="date" name="exit_date" value="{{ record.exit_at[:10] }}" required></label><label>Apartamento / Remark<input name="apartment" value="{{ record.apartment }}"></label><div class="wide"><button class="button">Excluir antiga e criar nova</button></div></form>
+<form method="post" action="/records/{{ record.id }}/cancel" class="danger-zone" onsubmit="return confirm('Excluir somente o agendamento e manter o Visitor Information?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Cancelar agendamento</button></form>
+<a href="/records">Voltar ao histórico</a></section>{% endblock %}
