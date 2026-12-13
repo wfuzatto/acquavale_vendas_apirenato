@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string] $ApacheRoot = 'C:\xampp\apache',
     [Parameter(Mandatory = $true)] [string] $ServerName,
     [Parameter(Mandatory = $true)] [string] $CertificateFile,
