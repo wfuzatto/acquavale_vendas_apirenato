@@ -113,6 +113,27 @@ class HikCentralClient:
                 groups.append({"id": gid, "name": name})
         return groups
 
+    def visitor_application_status(self) -> dict[str, int]:
+        data = self.post("/artemis/api/acs/v1/auth/applicationResult",
+                         {"applicationResultType": 1, "type": 1}).get("data") or {}
+        stats = data.get("statisticResult") or data.get("StatisticResult")
+        if not isinstance(stats, dict):
+            raise HikCentralError("O HikCentral não retornou as estatísticas de aplicação Visitor.")
+
+        def count(name: str) -> int:
+            raw = stats.get(name, 0)
+            try:
+                value = int(raw)
+            except (TypeError, ValueError) as exc:
+                raise HikCentralError("O HikCentral retornou uma contagem de aplicação inválida.") from exc
+            if value < 0:
+                raise HikCentralError("O HikCentral retornou uma contagem de aplicação inválida.")
+            return value
+
+        return {"unapplied": count("unApplicationCount"),
+                "failed": count("applicationFailCount"),
+                "edited_unapplied": count("editAndUnApplicationCount")}
+
     @staticmethod
     def access_info(level: dict) -> dict:
         raw_id = level["id"]

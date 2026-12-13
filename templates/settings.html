@@ -17,6 +17,7 @@
 <label>Validade diária — fim<input type="time" name="validity_end" value="{{ values.get('validity_end','23:59:59')[:5] }}" step="1"></label>
 <div class="wide"><button class="primary">Salvar configurações</button></div></form>
 <div class="settings-actions"><form method="post" action="/settings/sync-hikcentral"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Testar HikCentral e carregar grupos/níveis</button></form>
+<form method="post" action="/settings/check-hikcentral-application"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Verificar fila global de aplicação Visitor</button></form>
 <form method="post" action="/settings/test-renato"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Código de reserva completo<input name="reservation_code" required></label><button class="button">Testar API Renato</button></form></div>
 <h2>Catálogo carregado</h2><div class="catalog"><div><b>Grupos Visitor</b><ul>{% for g in groups %}<li>{{ g.value }}</li>{% else %}<li>Ainda não sincronizado</li>{% endfor %}</ul></div><div><b>Níveis Visitor</b><ul>{% for l in levels %}<li>{{ l.value }}</li>{% else %}<li>Ainda não sincronizado</li>{% endfor %}</ul></div></div>
 </section>{% endblock %}

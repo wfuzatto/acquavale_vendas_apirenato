@@ -62,6 +62,27 @@ def test_first_setup_login_and_configuration_screen(db_path, monkeypatch):
         assert lookup.json()["guest_name"] == "QA Teste"
 
 
+def test_settings_show_global_hikcentral_visitor_application_status(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    fake = type("Hik", (), {"visitor_application_status": lambda _self: {
+        "unapplied": 3, "failed": 2, "edited_unapplied": 1}})()
+    monkeypatch.setattr(main, "hcp", lambda: fake)
+    with TestClient(app) as client:
+        setup = client.get("/setup")
+        client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa-status",
+                                     "password": "test-password-123"})
+        settings = client.get("/settings")
+        assert "Verificar fila global de aplicação Visitor" in settings.text
+        result = client.post("/settings/check-hikcentral-application",
+                             data={"csrf": csrf_from(settings)}, follow_redirects=False)
+        assert result.status_code == 303
+        settings = client.get("/settings")
+        assert "3 não aplicada(s)" in settings.text
+        assert "2 falha(s)" in settings.text
+        assert "1 editada(s) ainda não aplicada(s)" in settings.text
+        assert "Não é o status de um visitante específico" in settings.text
+
+
 def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, monkeypatch):
     monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
     hcp = FakeHikCentral()

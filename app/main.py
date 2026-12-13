@@ -221,6 +221,22 @@ def sync_hikcentral(request: Request, user=Depends(current_user), csrf: str = Fo
     return RedirectResponse("/settings", status_code=303)
 
 
+@app.post("/settings/check-hikcentral-application")
+def check_hikcentral_application(request: Request, user=Depends(current_user), csrf: str = Form(...)):
+    try:
+        require_csrf(request, csrf)
+        enforce_rate_limit("check_hikcentral_application", user["username"], 10)
+        status = hcp().visitor_application_status()
+        audit(user["username"], "check_hikcentral_visitor_application", outcome="confirmed")
+        flash(request, "message", "Fila global Visitor no HikCentral · "
+              f"{status['unapplied']} não aplicada(s) · {status['failed']} falha(s) · "
+              f"{status['edited_unapplied']} editada(s) ainda não aplicada(s). Não é o status de um visitante específico.")
+    except Exception as exc:
+        audit(user["username"], "check_hikcentral_visitor_application", outcome="failed")
+        flash(request, "error", str(exc)[:300])
+    return RedirectResponse("/settings", status_code=303)
+
+
 @app.post("/settings/test-renato")
 def test_renato(request: Request, user=Depends(current_user), csrf: str = Form(...),
                 reservation_code: str = Form(...)):

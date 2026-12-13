@@ -129,6 +129,33 @@ def test_profile_edit_fails_if_hikcentral_reapplication_is_rejected():
     assert [url.rsplit("/", 1)[-1] for url, _ in session.calls] == ["update", "reapplication"]
 
 
+def test_visitor_application_status_uses_hikcentral_stats_api():
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"code": "0", "data": {"statisticResult": {
+                "unApplicationCount": 3, "applicationFailCount": 2,
+                "editAndUnApplicationCount": 1}}}
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, data, headers, timeout, verify):
+            import json
+            self.calls.append((url, json.loads(data)))
+            return Response()
+
+    session = Session()
+    client = HikCentralClient("https://hik.example", "key", "secret", session=session)
+    assert client.visitor_application_status() == {"unapplied": 3, "failed": 2,
+                                                   "edited_unapplied": 1}
+    assert session.calls == [("https://hik.example/artemis/api/acs/v1/auth/applicationResult",
+                              {"applicationResultType": 1, "type": 1})]
+
+
 def test_visitor_status_uses_official_status_api_and_rejects_missing_status():
     class Response:
         def __init__(self, data):
