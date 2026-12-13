@@ -33,7 +33,7 @@ No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `
 
 O caminho de implantação previsto é o XAMPP já usado no ambiente: Apache atende HTTPS e encaminha ao FastAPI, que roda como serviço Python local em `127.0.0.1`. Siga o [guia de instalação e proxy Apache](deploy/xampp/README.md). O app não deve ficar em `htdocs` e a porta do FastAPI não deve ser aberta à rede.
 
-Antes de iniciar operações reais, confirme conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. O smoke test reproduzível `scripts/xampp_proxy_smoke.py` valida setup, sessão, configurações, cookie HTTPS e segredos sem editar o Apache ativo; ele não substitui a instalação do VirtualHost definitivo nem a homologação real.
+Antes de iniciar operações reais, confirme conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. O E2E reproduzível `scripts/xampp_proxy_smoke.py` valida, por HTTPS no Apache temporário, o fluxo completo contra um HikCentral simulado com HMAC verificado, sem editar o Apache ativo. Ele não substitui a instalação do VirtualHost definitivo nem a homologação real.
 
 ## Implantação alternativa com Docker
 
@@ -79,4 +79,5 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Check-in automático e leitor ACR122U local ainda não estão integrados à interface web inicial.
 - A validade cobre também a data do checkout, até o horário final configurado (padrão 23:59:59); essa regra ainda precisa ser conferida no HikCentral real.
 - Homologação real exige acesso do servidor ao HikCentral e credenciais configuradas; testes automatizados usam respostas sintéticas.
+
 

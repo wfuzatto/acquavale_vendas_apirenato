@@ -37,18 +37,21 @@ Copie [apirenato-vhosts.conf.example](apirenato-vhosts.conf.example), substitua 
 
 O exemplo redireciona HTTP para HTTPS e encaminha o domínio ao Uvicorn local. O Uvicorn só aceita conexões locais; mantenha a porta 8080 fechada para a rede. Como o Apache já publica as portas 80/443 nesta máquina, inclua o VirtualHost no serviço existente em vez de iniciar outro Apache.
 
+Se o XAMPP já hospeda outros sites, não substitua o VirtualHost padrão nem o DocumentRoot deles. Use um hostname dedicado com certificado correspondente ou uma porta HTTPS separada; confira o roteamento com `httpd.exe -S` e mantenha os sites atuais intactos. Certificado autoassinado exige que as estações clientes confiem nele.
+
 Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execute no ambiente virtual do projeto:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\xampp_proxy_smoke.py --httpd C:\xampp\apache\bin\httpd.exe
 ```
 
-O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário e percorre setup, sessão autenticada, logout, bloqueio da sessão encerrada, novo login e acesso às configurações. Confere `/health`, o cookie `Secure`, a ausência de segredos no HTML e o armazenamento criptografado das credenciais; encerra ambos os processos e remove os dados temporários.
+O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário e percorre setup/login/logout, configurações, sincronização e o ciclo cadastral completo por HTTPS. Um HikCentral sintético local valida a assinatura HMAC de cada POST e simula cadastro, edição do perfil/cartão/foto, substituição da reserva, busca por entrada/saída/apartamento e cancelamento mantendo o Visitor Information. Também verifica `/health`, cookie `Secure`, ausência de segredos no HTML e criptografia das credenciais. Encerra os processos e remove os dados temporários. Isso valida a pilha Apache→FastAPI e o contrato simulado; não substitui a homologação no HikCentral real.
 
 ## Backup e atualização
 
 Agende `python -m app.backup` diariamente usando o mesmo ambiente e `APP_DATA_DIR`. Copie os backups para armazenamento separado. Atualizações do código devem preservar `.env` e a pasta de dados; pare a tarefa Python, atualize o checkout, instale dependências e reinicie a tarefa. Valide `/health` antes de liberar o acesso.
 
 Este guia prepara o modo de implantação, mas não configura o XAMPP desta máquina nem substitui a homologação na rede real do HikCentral.
+
 
 
