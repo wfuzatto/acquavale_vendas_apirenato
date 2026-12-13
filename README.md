@@ -41,6 +41,8 @@ O projeto inclui Docker Compose com Uvicorn, volume persistente para o SQLite e 
 
 Antes de iniciar operações reais, confirme conexão com HikCentral e sincronize grupos e níveis na tela de Configurações. O servidor Docker precisa estar na rede local do HikCentral; o Compose não cria essa rota.
 
+Para instalar em um Windows que já use XAMPP, consulte o [guia de proxy Apache para o FastAPI](deploy/xampp/README.md). Nesse modo, Apache/XAMPP atende HTTPS e o serviço Python roda separado em `127.0.0.1`; não é necessário Docker.
+
 ## Integrações
 
 - As credenciais de HikCentral e Renato ficam no servidor. Valores secretos salvos na tela são criptografados com `APP_ENCRYPTION_KEY`.
