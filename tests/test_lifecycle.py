@@ -201,6 +201,35 @@ def test_cancel_refuses_when_reservation_cannot_be_confirmed(db_path):
         cancel_reservation(hcp, get_record(created["record_id"]), "qa")
 
 
+@pytest.mark.parametrize("action", ["cancel", "replace"])
+def test_cancel_and_replace_fail_closed_when_appointment_precheck_is_unavailable(db_path, action):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+
+    def fail_to_read(*_args):
+        raise TimeoutError("simulated HikCentral outage")
+
+    hcp.find_appointment = fail_to_read
+    if action == "cancel":
+        with pytest.raises(FlowError, match="nenhuma alteração foi feita"):
+            cancel_reservation(hcp, record, "qa")
+        operation_action = "cancel_reservation"
+    else:
+        with pytest.raises(FlowError, match="nada foi alterado"):
+            replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", "qa")
+        operation_action = "replace_reservation"
+
+    assert record["appointment_id"] in hcp.bookings
+    assert "delete_appointment" not in hcp.calls
+    assert "create_reservation_for_visitor" not in hcp.calls
+    with connect() as db:
+        operation = db.execute("SELECT stage,error FROM operations WHERE action=? ORDER BY created_at DESC LIMIT 1",
+                               (operation_action,)).fetchone()
+    assert operation["stage"] == "blocked"
+    assert operation["error"] in {"appointment_precheck_failed", "old_appointment_precheck_failed"}
+
+
 def test_cancel_and_replace_refuse_hikcentral_checkin_or_nonpending_status(db_path):
     hcp = FakeHikCentral()
     created = create_registration(hcp, validate_registration(form()), "qa")
