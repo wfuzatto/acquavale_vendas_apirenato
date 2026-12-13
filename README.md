@@ -33,7 +33,7 @@ No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `
 
 O caminho de implantação previsto é o XAMPP já usado no ambiente: Apache atende HTTPS e encaminha ao FastAPI, que roda como serviço Python local em `127.0.0.1`. Siga o [guia de instalação e proxy Apache](deploy/xampp/README.md). O app não deve ficar em `htdocs` e a porta do FastAPI não deve ser aberta à rede.
 
-Antes de iniciar operações reais, confirme conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. O E2E reproduzível `scripts/xampp_proxy_smoke.py` valida, por HTTPS no Apache temporário, o fluxo completo contra um HikCentral simulado com HMAC verificado, sem editar o Apache ativo. Ele não substitui a instalação do VirtualHost definitivo nem a homologação real.
+Antes de iniciar operações reais, configure conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. Neste host, o XAMPP publica APIRenato por HTTPS em `https://192.168.51.94:8443/`; o VirtualHost está ativo, `httpd.exe -t` retorna `Syntax OK`, e `/health` e `/login` foram verificados por HTTPS. O E2E reproduzível `scripts/xampp_proxy_smoke.py` também valida, por HTTPS no Apache temporário, o fluxo completo contra um HikCentral simulado com HMAC verificado, sem alterar o Apache ativo. Esses testes não substituem a homologação no HikCentral real nem a confiança do certificado nos computadores clientes.
 
 ## Implantação alternativa com Docker
 
