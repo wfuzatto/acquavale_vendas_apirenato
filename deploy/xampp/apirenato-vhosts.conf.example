@@ -1,0 +1,22 @@
+<VirtualHost *:80>
+    ServerName catraca.exemplo.interno
+    Redirect permanent / https://catraca.exemplo.interno/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName catraca.exemplo.interno
+
+    SSLEngine on
+    SSLCertificateFile "C:/caminho/certificado.crt"
+    SSLCertificateKeyFile "C:/caminho/chave-privada.key"
+
+    ProxyRequests Off
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    ProxyPass / http://127.0.0.1:8080/ retry=0
+    ProxyPassReverse / http://127.0.0.1:8080/
+
+    ErrorLog "logs/apirenato-error.log"
+    CustomLog "logs/apirenato-access.log" combined
+</VirtualHost>
+
