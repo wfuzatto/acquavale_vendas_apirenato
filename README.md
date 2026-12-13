@@ -1,0 +1,55 @@
+# Cadastro Catraca APIRenato Web
+
+Aplicação web independente criada do zero. Não importa módulos nem arquivos do aplicativo EXE.
+
+O plano completo, limites da API e critérios de homologação estão em [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
+
+## Desenvolvimento local
+
+1. Instale Python 3.13.
+2. Copie `.env.example` para `.env`, gere `APP_SECRET` e `APP_ENCRYPTION_KEY` com os comandos e cole os valores no arquivo:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+3. Crie ambiente e instale dependências:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+4. Preencha `.env` (carregado automaticamente pelo serviço) e execute:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080
+```
+
+No primeiro acesso, crie o administrador. Para uso na rede, publique atrás de um proxy HTTPS em um host que tenha rota de rede até o HikCentral. Não exponha o servidor embutido diretamente à internet.
+
+## Integrações
+
+- As credenciais de HikCentral e Renato ficam no servidor. Valores secretos salvos na tela são criptografados com `APP_ENCRYPTION_KEY`.
+- HikCentral usa POST Artemis assinado por HMAC-SHA256, timestamp/nonce novos e validação TLS obrigatória.
+- Renato/Expresso usa POST de CPF/senha para `obter_token` e depois POST do token com `numero_reserva`. A busca por apartamento não existe nesta entrega. Cadastro pode ser preenchido manualmente.
+- Na tela de cadastro, “Consultar reserva” usa esse fluxo no servidor e preenche hóspede principal, apartamento, entrada, saída e diárias; o operador revisa e complementa o cadastro. A integração Expresso conhecida fornece contagem de hóspedes, mas nem sempre a lista individual de nomes.
+- O app usa SQLite transacional, armazenado em `data/`, fora do diretório público.
+
+## Fluxos implementados
+
+- Cadastro de Visitor Information + reserva em uma chamada de criação.
+- Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva.
+- Troca da reserva: confirma a anterior, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
+- Cancelamento remove o agendamento e preserva o Visitor Information.
+- Busca de reservas no HikCentral pelo período de entrada/saída; fallback para o histórico local se o HikCentral estiver indisponível.
+- Configurações e diagnóstico de grupos/níveis de acesso, horários diários de validade e API Renato.
+
+## Limitações desta entrega
+
+- Pesquisa por apartamento/UH requer endpoint ou base autorizada que ofereça o filtro.
+- A consulta disponível nesta versão é pelo código completo da reserva; ela não procura reservas a partir do número do apartamento.
+- Check-in automático e leitor ACR122U local ainda não estão integrados à interface web inicial.
+- A regra de validade durante a data do checkout precisa ser definida antes de liberar essa regra para operação.
+- Homologação real exige acesso do servidor ao HikCentral e credenciais configuradas; testes automatizados usam respostas sintéticas.
