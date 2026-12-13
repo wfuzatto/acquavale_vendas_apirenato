@@ -38,6 +38,18 @@ def ensure_reservation_is_pending(hcp, record: dict) -> None:
         raise FlowError(f"Só é possível alterar ou cancelar reserva pendente sem check-in. Status atual: {label}.")
 
 
+def visitor_profile_matches(profile: dict, record: dict) -> bool:
+    expected = (str(record.get("first_name") or "").strip(),
+                str(record.get("last_name") or "").strip(),
+                str(record.get("visitor_group") or "").strip(),
+                str(record.get("apartment") or "").strip())
+    actual = (str(profile.get("visitorGivenName") or "").strip(),
+              str(profile.get("visitorFamilyName") or "").strip(),
+              str(profile.get("visitorGroupName") or "").strip(),
+              str(profile.get("remark") or "").strip())
+    return str(profile.get("visitorId") or "") == str(record.get("visitor_id") or "") and actual == expected
+
+
 def apply_validity_times(data: dict, start_time: str = "00:00:00",
                          end_time: str = "23:59:59") -> dict:
     try:
@@ -137,7 +149,12 @@ def create_registration(hcp, data: dict, actor: str) -> dict:
         raise FlowError("Visitor Information não corresponde aos dados enviados. Não repita; revise no HikCentral.")
     saved = {**data, "visitor_id": visitor_id, "appointment_id": appointment_id,
              "status": "confirmed"}
-    record_id = save_record(saved, actor)
+    try:
+        record_id = save_record(saved, actor)
+    except Exception as exc:
+        operation_update(op_id, "recovery_required", visitor_id=visitor_id,
+                         appointment_id=appointment_id, error=f"local_persist_failed: {exc}")
+        raise FlowError(f"HikCentral confirmou Visitor {visitor_id} e reserva {appointment_id}, mas o histórico local falhou. Não repita o cadastro; reconcilie a operação.") from exc
     operation_update(op_id, "confirmed")
     return {"record_id": record_id, **saved}
 
@@ -270,7 +287,12 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
             raise FlowError("A nova reserva falhou; a reserva anterior foi recriada e confirmada.") from exc
     saved = {**requested, "visitor_id": old["visitor_id"], "appointment_id": new_id,
              "checkin_id": old.get("checkin_id", ""), "status": "confirmed"}
-    save_record(saved, actor, int(old["id"]))
+    try:
+        save_record(saved, actor, int(old["id"]))
+    except Exception as exc:
+        operation_update(op_id, "recovery_required", appointment_id=new_id,
+                         error=f"local_persist_failed: {exc}")
+        raise FlowError(f"HikCentral confirmou a nova reserva {new_id}, mas o histórico local falhou. Não repita; reconcilie a operação.") from exc
     operation_update(op_id, "confirmed")
     return {**old, **saved}
 
@@ -298,10 +320,16 @@ def cancel_reservation(hcp, record: dict, actor: str) -> None:
             raise
         raise FlowError("Cancelamento não confirmado. Consulte o HikCentral antes de tentar de novo.") from exc
     try:
-        hcp.visitor_details(record["visitor_id"])
+        profile = hcp.visitor_details(record["visitor_id"])
+        if not visitor_profile_matches(profile, record):
+            raise FlowError("Visitor Information diverge dos dados do cadastro.")
     except Exception as exc:
         operation_update(op_id, "cancelled_profile_unverified", error=str(exc))
         raise FlowError("Reserva cancelada; não foi possível confirmar a ficha Visitor Information. Revise no HikCentral.") from exc
-    with transaction() as db:
-        db.execute("UPDATE records SET status='cancelled',updated_at=? WHERE id=?", (now_iso(), record["id"]))
+    try:
+        with transaction() as db:
+            db.execute("UPDATE records SET status='cancelled',updated_at=? WHERE id=?", (now_iso(), record["id"]))
+    except Exception as exc:
+        operation_update(op_id, "recovery_required", error=f"local_persist_failed: {exc}")
+        raise FlowError("Reserva excluída e Visitor Information confirmado no HikCentral, mas o histórico local não foi atualizado. Não repita o cancelamento; reconcilie a operação.") from exc
     operation_update(op_id, "confirmed")

@@ -74,6 +74,21 @@ def test_registration_requires_credential_and_valid_period():
         validate_registration(form(exit_date="2026-12-19"))
 
 
+def test_create_journals_recovery_if_local_save_fails(db_path, monkeypatch):
+    import app.flows as flows
+
+    hcp = FakeHikCentral()
+    monkeypatch.setattr(flows, "save_record", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("disk full")))
+    with pytest.raises(FlowError, match="Não repita o cadastro"):
+        create_registration(hcp, validate_registration(form()), "qa")
+    assert len(hcp.bookings) == 1
+    with connect() as db:
+        operation = db.execute("SELECT stage,visitor_id,appointment_id FROM operations WHERE action='create'").fetchone()
+    assert operation["stage"] == "recovery_required"
+    assert operation["visitor_id"] in hcp.profiles
+    assert operation["appointment_id"] in hcp.bookings
+
+
 def test_profile_update_timeout_is_journaled_uncertain_without_blind_retry(db_path):
     hcp = FakeHikCentral()
     created = create_registration(hcp, validate_registration(form()), "qa")
@@ -151,6 +166,47 @@ def test_cancel_fails_closed_when_hikcentral_status_cannot_be_read(db_path):
     assert "delete_appointment" not in hcp.calls
 
 
+def test_cancel_requires_exact_visitor_profile_readback(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    hcp.profiles[record["visitor_id"]]["remark"] = "ALTERADO NO HIKCENTRAL"
+
+    with pytest.raises(FlowError, match="Visitor Information"):
+        cancel_reservation(hcp, record, "qa")
+
+    assert record["appointment_id"] not in hcp.bookings
+    assert get_record(record["id"])["status"] == "confirmed"
+    with connect() as db:
+        operation = db.execute("SELECT stage FROM operations WHERE action='cancel_reservation'").fetchone()
+    assert operation["stage"] == "cancelled_profile_unverified"
+
+
+def test_cancel_journals_recovery_if_local_status_save_fails(db_path, monkeypatch):
+    from contextlib import contextmanager
+    import app.flows as flows
+
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+
+    @contextmanager
+    def failed_transaction():
+        raise RuntimeError("database unavailable")
+        yield
+
+    monkeypatch.setattr(flows, "transaction", failed_transaction)
+    with pytest.raises(FlowError, match="Não repita o cancelamento"):
+        cancel_reservation(hcp, record, "qa")
+
+    assert record["appointment_id"] not in hcp.bookings
+    assert record["visitor_id"] in hcp.profiles
+    assert get_record(record["id"])["status"] == "confirmed"
+    with connect() as db:
+        operation = db.execute("SELECT stage FROM operations WHERE action='cancel_reservation'").fetchone()
+    assert operation["stage"] == "recovery_required"
+
+
 def test_lost_replacement_response_is_reconciled_without_duplicate(db_path):
     hcp = FakeHikCentral()
     created = create_registration(hcp, validate_registration(form()), "qa")
@@ -163,6 +219,26 @@ def test_lost_replacement_response_is_reconciled_without_duplicate(db_path):
     with connect() as db:
         op = db.execute("SELECT stage FROM operations WHERE action='replace_reservation' ORDER BY created_at DESC LIMIT 1").fetchone()
     assert op["stage"] == "confirmed"
+
+
+def test_replacement_journals_recovery_if_local_save_fails(db_path, monkeypatch):
+    import app.flows as flows
+
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    monkeypatch.setattr(flows, "save_record", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("disk full")))
+
+    with pytest.raises(FlowError, match="Não repita; reconcilie"):
+        replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", "qa")
+
+    assert record["appointment_id"] not in hcp.bookings
+    assert len(hcp.bookings) == 1
+    with connect() as db:
+        operation = db.execute("SELECT stage,appointment_id FROM operations WHERE action='replace_reservation'").fetchone()
+    assert operation["stage"] == "recovery_required"
+    assert operation["appointment_id"] in hcp.bookings
+    assert get_record(record["id"])["appointment_id"] == record["appointment_id"]
 
 
 def test_operation_journal_never_stores_card_or_photo_bytes(db_path):
