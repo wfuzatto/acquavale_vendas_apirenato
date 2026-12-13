@@ -23,6 +23,79 @@ function Write-Utf8NoBom([string] $Path, [string] $Content) {
     [System.IO.File]::WriteAllText($Path, $Content, $encoding)
 }
 
+function Assert-CertificateMatchesServerName([string] $Path, [string] $Name) {
+    $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Path)
+    $now = [DateTime]::UtcNow
+    if ($now -lt $certificate.NotBefore.ToUniversalTime() -or $now -ge $certificate.NotAfter.ToUniversalTime()) {
+        throw "O certificado está fora do período de validade: $Path"
+    }
+
+    $san = $certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' } | Select-Object -First 1
+    if (-not $san) { throw "O certificado não contém Subject Alternative Name (SAN): $Path" }
+    $raw = $san.RawData
+    $offset = 0
+    if ($raw.Length -lt 2 -or $raw[$offset] -ne 0x30) { throw 'SAN inválido no certificado.' }
+    $offset++
+    $sequenceLengthByte = [int]$raw[$offset]
+    $offset++
+    if ($sequenceLengthByte -band 0x80) {
+        $lengthBytes = $sequenceLengthByte -band 0x7f
+        $sequenceLength = 0
+        for ($i = 0; $i -lt $lengthBytes; $i++) {
+            $sequenceLength = ($sequenceLength -shl 8) -bor [int]$raw[$offset]
+            $offset++
+        }
+    } else { $sequenceLength = $sequenceLengthByte }
+    $sequenceEnd = $offset + $sequenceLength
+    $dnsNames = @()
+    $ipAddresses = @()
+    while ($offset -lt $sequenceEnd) {
+        $tag = [int]$raw[$offset]
+        $offset++
+        $lengthByte = [int]$raw[$offset]
+        $offset++
+        if ($lengthByte -band 0x80) {
+            $lengthBytes = $lengthByte -band 0x7f
+            $length = 0
+            for ($i = 0; $i -lt $lengthBytes; $i++) {
+                $length = ($length -shl 8) -bor [int]$raw[$offset]
+                $offset++
+            }
+        } else { $length = $lengthByte }
+        if ($length -lt 1 -or $offset + $length -gt $sequenceEnd) { throw 'SAN inválido no certificado.' }
+        if ($tag -eq 0x82) {
+            $dnsNames += [System.Text.Encoding]::ASCII.GetString($raw, $offset, $length)
+        } elseif ($tag -eq 0x87) {
+            $addressBytes = [byte[]]$raw[$offset..($offset + $length - 1)]
+            $ipAddresses += ([System.Net.IPAddress]::new($addressBytes)).ToString()
+        }
+        $offset += $length
+    }
+
+    $parsedAddress = $null
+    $isAddress = [System.Net.IPAddress]::TryParse($Name, [ref]$parsedAddress)
+    $matchesName = if ($isAddress) {
+        $ipAddresses -contains $parsedAddress.ToString()
+    } else {
+        @($dnsNames | Where-Object { $Name -like $_ }).Count -gt 0
+    }
+    if (-not $matchesName) {
+        throw "O certificado não cobre o ServerName '$Name'. SAN: $($dnsNames + $ipAddresses -join ', ')"
+    }
+
+    $openssl = Join-Path $ApacheRoot 'bin\openssl.exe'
+    if (-not (Test-Path -LiteralPath $openssl -PathType Leaf)) {
+        throw "O OpenSSL do XAMPP não foi encontrado para validar o par certificado/chave: $openssl"
+    }
+    $certificatePublicKey = (& $openssl x509 -in $Path -pubkey -noout 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Não foi possível ler o certificado com OpenSSL: $certificatePublicKey" }
+    $privateKeyPublicKey = (& $openssl pkey -in $CertificateKeyFile -pubout 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Não foi possível ler a chave privada com OpenSSL: $privateKeyPublicKey" }
+    if ($certificatePublicKey -cne $privateKeyPublicKey) {
+        throw 'O certificado não corresponde à chave privada informada.'
+    }
+}
+
 if ($ServerName -notmatch '^[A-Za-z0-9.-]+$') {
     throw 'ServerName deve ser um nome DNS ou endereço IPv4, sem protocolo ou porta.'
 }
@@ -39,6 +112,7 @@ $firewallRule = "AcquaVale APIRenato HTTPS $Port"
 foreach ($path in @($httpd, $mainConfig, $template, $CertificateFile, $CertificateKeyFile)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Arquivo não encontrado: $path" }
 }
+Assert-CertificateMatchesServerName -Path $CertificateFile -Name $ServerName
 
 $modules = (& $httpd -M 2>&1 | Out-String)
 if ($LASTEXITCODE -ne 0) { throw "Não foi possível consultar os módulos do Apache: $modules" }
