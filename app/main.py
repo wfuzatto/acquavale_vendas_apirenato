@@ -14,7 +14,7 @@ from . import config
 from .database import audit, connect, get_record, init_db, list_records, now_iso, save_record, transaction
 from .flows import (FlowError, apply_validity_times, cancel_reservation, create_registration,
                     edit_profile, parse_daily_time, replace_reservation, validate_registration)
-from .hikcentral_client import HikCentralClient
+from .hikcentral_client import HikCentralClient, _visitor_info
 from .renato_client import RenatoClient
 from .security import (RateLimitExceeded, csrf_token, enforce_rate_limit, hash_password,
                        require_csrf, verify_password)
@@ -310,7 +310,7 @@ async def register(request: Request, user=Depends(current_user), csrf: str = For
 def remote_rows(data: dict) -> list[dict]:
     result = []
     for row in data.get("list") or []:
-        info = row.get("visitorInfo") or row.get("VisitorInfo") or {}
+        info = _visitor_info(row)
         aid = str(row.get("appointRecordId") or row.get("appointID") or row.get("appointId") or "")
         vid = str(info.get("visitorId") or info.get("visitorID") or "")
         if aid and vid:

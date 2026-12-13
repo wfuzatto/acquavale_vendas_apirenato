@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import config
 from app import main
-from app.main import app
+from app.main import app, remote_rows
 from app.database import get_record
 from tests.fakes import FakeHikCentral
 
@@ -15,6 +15,18 @@ def csrf_from(response):
     match = re.search(r'name="csrf" value="([^"]+)"', response.text)
     assert match, response.text[:500]
     return match.group(1)
+
+
+def test_remote_search_rows_support_nested_hikcentral_visitor_info():
+    rows = remote_rows({"list": [{"appointRecordId": "ap-8", "appointStartTime": "2026-12-20T00:00:00-03:00",
+        "appointEndTime": "2026-12-21T23:59:59-03:00", "VisitorInfoList": [{"VisitorInfo": {
+            "visitorId": "visitor-8", "visitorGivenName": "QA", "visitorFamilyName": "Hóspede",
+            "visitorGroupName": "Hospedes Vale", "remark": "UH-808"}}]}]})
+
+    assert rows == [{"appointment_id": "ap-8", "visitor_id": "visitor-8", "reservation_code": "",
+        "first_name": "QA", "last_name": "Hóspede", "apartment": "UH-808",
+        "visitor_group": "Hospedes Vale", "entry_at": "2026-12-20T00:00:00-03:00",
+        "exit_at": "2026-12-21T23:59:59-03:00", "checkin_id": "", "status": ""}]
 
 
 def test_first_setup_login_and_configuration_screen(db_path, monkeypatch):
