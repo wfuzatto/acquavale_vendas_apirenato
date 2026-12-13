@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+from contextlib import closing
+from html.parser import HTMLParser
+import http.cookiejar
 import ipaddress
 import json
 import os
@@ -11,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -19,6 +23,25 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+
+
+class CsrfParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.token = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if tag == "input" and values.get("name") == "csrf":
+            self.token = values.get("value") or ""
+
+
+def csrf_from(page: bytes) -> str:
+    parser = CsrfParser()
+    parser.feed(page.decode("utf-8"))
+    if not parser.token:
+        raise RuntimeError("A página não forneceu o token CSRF.")
+    return parser.token
 
 
 def free_port() -> int:
@@ -143,14 +166,48 @@ def main() -> int:
                 health = json.loads(health_body)
                 if status != 200 or health != {"ok": True, "service": "apirenato-web"}:
                     raise RuntimeError("O proxy Apache não encaminhou /health corretamente.")
-                with urllib.request.urlopen(f"https://127.0.0.1:{proxy_port}/setup",
-                                            context=tls_context, timeout=3) as response:
-                    setup_status = response.status
+                opener = urllib.request.build_opener(
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+                    urllib.request.HTTPSHandler(context=tls_context),
+                )
+                with opener.open(f"https://127.0.0.1:{proxy_port}/setup", timeout=3) as response:
+                    setup_page = response.read()
                     set_cookie = response.headers.get("Set-Cookie", "")
-                if setup_status != 200:
-                    raise RuntimeError(f"A tela de configuração inicial retornou HTTP {setup_status}.")
                 if "secure" not in set_cookie.casefold():
                     raise RuntimeError("O cookie da sessão não veio marcado como Secure via HTTPS.")
+                setup_form = urllib.parse.urlencode({
+                    "csrf": csrf_from(setup_page), "username": "qa-admin",
+                    "password": "temporary-qa-password-123",
+                }).encode()
+                with opener.open(urllib.request.Request(
+                        f"https://127.0.0.1:{proxy_port}/setup", data=setup_form), timeout=3) as response:
+                    settings_page = response.read()
+                    if response.status != 200 or response.geturl().endswith("/login"):
+                        raise RuntimeError("A configuração inicial não abriu a tela autenticada de configurações.")
+                page_text = settings_page.decode("utf-8")
+                for label in ("HikCentral OpenAPI", "API Renato / Expresso", "Padrões de cadastro"):
+                    if label not in page_text:
+                        raise RuntimeError(f"A tela de configurações não mostrou a seção {label}.")
+                settings_form = urllib.parse.urlencode({
+                    "csrf": csrf_from(settings_page), "hik_url": "https://hikcentral.qa.invalid",
+                    "hik_key": "qa-key", "hik_secret": "temporary-qa-secret",
+                    "renato_cpf": "12345678900", "renato_password": "temporary-renato-secret",
+                    "validity_start": "00:00:00", "validity_end": "23:59:59",
+                }).encode()
+                with opener.open(urllib.request.Request(
+                        f"https://127.0.0.1:{proxy_port}/settings", data=settings_form), timeout=3) as response:
+                    saved_page = response.read().decode("utf-8")
+                if "Configurações salvas" not in saved_page:
+                    raise RuntimeError("A tela não confirmou o salvamento das configurações.")
+                if "temporary-qa-secret" in saved_page or "temporary-renato-secret" in saved_page:
+                    raise RuntimeError("Uma credencial de configuração apareceu no HTML.")
+                import sqlite3
+                with closing(sqlite3.connect(temp / "qa.sqlite3")) as database:
+                    rows = dict(database.execute(
+                        "SELECT name,encrypted FROM settings WHERE name IN ('hik_secret','renato_password')"
+                    ).fetchall())
+                    if rows != {"hik_secret": 1, "renato_password": 1}:
+                        raise RuntimeError("As credenciais de QA não foram armazenadas criptografadas.")
             finally:
                 if proxy is not None and proxy.poll() is None:
                     proxy.terminate()
@@ -166,10 +223,11 @@ def main() -> int:
                     except subprocess.TimeoutExpired:
                         backend.kill()
                         backend.wait(timeout=5)
-    print("XAMPP HTTPS Apache to FastAPI: /health OK; /setup HTTP 200; Secure cookie confirmed; temporary data removed.")
+    print("XAMPP HTTPS Apache to FastAPI: setup, login session, settings save, encrypted credentials and Secure cookie passed; temporary data removed.")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
