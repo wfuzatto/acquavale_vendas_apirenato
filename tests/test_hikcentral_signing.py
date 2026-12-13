@@ -1,8 +1,9 @@
 import base64
 import hashlib
 import hmac
+import pytest
 
-from app.hikcentral_client import HikCentralClient, _visitor_info, canonical_signature
+from app.hikcentral_client import HikCentralClient, HikCentralError, _visitor_info, canonical_signature
 
 
 def test_artemis_canonical_signature_uses_exact_path_headers_and_sha256():
@@ -64,3 +65,34 @@ def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
     assert session.calls[0][1] == {"personId": "12", "personGivenName": "QA",
         "personFamilyName": "Teste", "remark": "UH-4"}
     assert len(session.calls) == 3
+
+
+def test_visitor_status_uses_official_status_api_and_rejects_missing_status():
+    class Response:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+            self.response_data = {"code": "0", "data": {"visitorStatus": 3}}
+
+        def post(self, url, data, headers, timeout, verify):
+            import json
+            self.calls.append((url, json.loads(data)))
+            return Response(self.response_data)
+
+    session = Session()
+    client = HikCentralClient("https://hik.example", "key", "secret", session=session)
+    assert client.visitor_status("12", "2026-12-13T18:30:00-03:00") == "3"
+    assert session.calls == [("https://hik.example/artemis/api/visitor/v1/appointment/getVisitorStatus",
+                              {"visitorId": "12", "visitTimePoint": "2026-12-13T18:30:00-03:00"})]
+    session.response_data = {"code": "0", "data": {}}
+    with pytest.raises(HikCentralError, match="não retornou o status"):
+        client.visitor_status("12", "2026-12-13T18:30:00-03:00")

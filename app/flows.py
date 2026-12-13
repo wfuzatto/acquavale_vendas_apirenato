@@ -3,13 +3,32 @@ from __future__ import annotations
 import base64
 import re
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 
 from .database import now_iso, operation_create, operation_update, save_record, transaction
 
 
 class FlowError(RuntimeError):
     pass
+
+
+VISITOR_STATUS_NAMES = {
+    "-1": "indefinido", "0": "reservado", "1": "expirado", "2": "visitado",
+    "3": "check-in efetuado", "4": "check-out efetuado", "5": "check-out automático",
+    "6": "check-out por autoatendimento", "7": "fora do prazo sem check-out",
+    "8": "aguardando aprovação", "9": "reserva recusada",
+}
+
+
+def ensure_reservation_is_pending(hcp, record: dict) -> None:
+    visit_time = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    try:
+        status = str(hcp.visitor_status(record["visitor_id"], visit_time))
+    except Exception as exc:
+        raise FlowError("Não foi possível confirmar o status atual no HikCentral; a reserva não foi alterada.") from exc
+    if status != "0":
+        label = VISITOR_STATUS_NAMES.get(status, f"status {status}")
+        raise FlowError(f"Só é possível alterar ou cancelar reserva pendente sem check-in. Status atual: {label}.")
 
 
 def apply_validity_times(data: dict, start_time: str = "00:00:00",
@@ -172,6 +191,11 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
         operation_update(op_id, "blocked", error="old_appointment_not_confirmed")
         raise FlowError("A reserva antiga não foi confirmada no HikCentral; nada foi alterado.")
     try:
+        ensure_reservation_is_pending(hcp, old)
+    except FlowError as exc:
+        operation_update(op_id, "blocked", error=str(exc))
+        raise
+    try:
         old_info = hcp.visitor_details(old["visitor_id"])
     except Exception as exc:
         operation_update(op_id, "blocked", error="visitor_information_not_confirmed")
@@ -252,6 +276,11 @@ def cancel_reservation(hcp, record: dict, actor: str) -> None:
     if not existing:
         operation_update(op_id, "blocked", error="appointment_not_found")
         raise FlowError("A reserva não foi confirmada no HikCentral; atualize a busca.")
+    try:
+        ensure_reservation_is_pending(hcp, record)
+    except FlowError as exc:
+        operation_update(op_id, "blocked", error=str(exc))
+        raise
     try:
         hcp.delete_appointment(record["appointment_id"])
         if hcp.find_appointment(record["appointment_id"], record["entry_at"], record["exit_at"], record["visitor_id"]):

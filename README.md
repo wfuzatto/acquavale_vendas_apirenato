@@ -47,8 +47,8 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 
 - Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva.
-- Troca da reserva: confirma a anterior, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
-- Cancelamento remove o agendamento e preserva o Visitor Information.
+- Troca da reserva: confirma a anterior, verifica que o visitante ainda está no status “reservado”, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
+- Cancelamento verifica o status atual no HikCentral; só remove reserva ainda “reservada” e preserva o Visitor Information. Se houver check-in, aprovação pendente ou falha na leitura de status, não apaga.
 - Busca de reservas no HikCentral pelo período de entrada/saída; fallback para o histórico local se o HikCentral estiver indisponível.
 - Configurações e diagnóstico de grupos/níveis de acesso, horários diários de validade e API Renato.
 
