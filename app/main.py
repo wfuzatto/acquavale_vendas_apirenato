@@ -182,7 +182,7 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
                   hik_ca_file: str = Form(""), renato_token_url: str = Form(""),
                   renato_reservation_url: str = Form(""), renato_cpf: str = Form(""),
                   renato_password: str = Form(""), preferred_group: str = Form(""),
-                  auto_checkin: str = Form("off"), validity_start: str = Form("00:00:00"),
+                  validity_start: str = Form("00:00:00"),
                   validity_end: str = Form("23:59:59")):
     try:
         require_csrf(request, csrf)
@@ -194,7 +194,6 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
             "hik_ca_file": hik_ca_file, "renato_token_url": renato_token_url,
             "renato_reservation_url": renato_reservation_url, "renato_cpf": renato_cpf,
             "renato_password": renato_password, "preferred_group": preferred_group,
-            "auto_checkin": "1" if auto_checkin == "on" else "0",
             "validity_start": validity_start, "validity_end": validity_end})
         flash(request, "message", "Configurações salvas; credenciais armazenadas criptografadas.")
     except (ValueError, RuntimeError) as exc:

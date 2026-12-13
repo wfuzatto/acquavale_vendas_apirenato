@@ -1,6 +1,6 @@
 # Projeto: Cadastro Catraca Web — APIRenato
 
-**Status:** desenvolvimento em andamento em checkout separado do EXE. Ainda não homologado em HikCentral real nem implantado.
+**Status:** MVP publicado no `main` do repositório isolado (commit `fa6fddb`); desenvolvimento e homologação seguem em andamento. Ainda não homologado em HikCentral real nem implantado.
 **Repositório alvo:** [wfuzatto/acquavale_vendas_apirenato](https://github.com/wfuzatto/acquavale_vendas_apirenato), atualmente vazio.
 
 ## 1. Objetivo
@@ -13,7 +13,7 @@ O projeto não copiará arquivos, classes, funções ou testes da aplicação EX
 
 ## 2. O que já foi verificado
 
-- O repositório `acquavale_vendas_apirenato` está vazio.
+- O repositório `acquavale_vendas_apirenato` foi criado vazio e agora contém o MVP web independente; não compartilha arquivos com o EXE.
 - O backend AcquaVale Vendas usa PHP/MySQL. A consulta de reserva existente é uma rota JSON, mas depende de sessão web/CSRF; a API de integração usa uma chave Bearer estática.
 - O cliente Expresso do backend faz `POST /api/obter_token` com CPF/senha e depois `POST /api/reserva` com o token e o **código completo** da reserva. Os dados retornados podem conter hóspedes, apartamento/UH e datas.
 - A API atual não busca reserva por apartamento: o Expresso só consulta pelo código completo; o apartamento é um dado retornado depois. As sugestões antigas do iPlate procuram código/nome, não UH. A busca por apartamento precisa de um endpoint oficial ou de uma fonte autorizada de reservas que permita filtrar por UH.
@@ -50,7 +50,7 @@ Navegador (HTTPS)
 2. **Reserva (primeira entrega):** informar dados manualmente ou consultar pelo código completo. O servidor executa token Renato e reserva por POST; a tela preenche hóspede principal, quantidade de hóspedes, UH e datas, calcula as diárias e deixa a conferência ao operador. Sem busca por apartamento/UH nesta entrega.
 3. **Preencher cadastro:** após seleção, preencher os campos que a API forneceu; operador confere, adiciona foto facial e/ou pulseira, escolhe grupo Visitor e níveis configurados para a unidade.
 4. **Confirmar envio:** mostrar claramente visitante, grupo, validade e níveis. O perfil da catraca continua responsável pelas faixas de horário; a aplicação não vai inventar validação de horário por catraca. Ingresso de 1 a 9 dias e validade diária integral seguem a regra operacional já definida.
-5. **Criar:** enviar a reserva/Visitor Information ao HikCentral uma vez; persistir estado da operação antes do POST; guardar IDs retornados. Só executar check-in se essa opção estiver habilitada.
+5. **Criar:** pedir confirmação do operador, enviar a reserva/Visitor Information ao HikCentral uma vez, persistir estado antes do POST e guardar IDs retornados. O check-in automático não faz parte do MVP.
 6. **Confirmar:** consultar o HikCentral por leitura para conferir Visitor ID, reserva e campos essenciais. Em timeout após escrita, marcar como “resultado incerto”, consultar antes de permitir nova tentativa e nunca repetir POST automaticamente.
 7. **Editar:** informações básicas atualizam o Visitor Information independente de haver reserva. Se a reserva mudar, substituir o agendamento (excluir o anterior e criar outro com os dados novos), mantendo o mesmo Visitor Information. Antes de apagar, reler e confirmar ID/período; persistir o estado e dados anteriores. Depois, criar uma única reserva nova e confirmar por leitura. Se falhar, registrar recuperação assistida; nunca repetir às cegas nem apagar o perfil.
 8. **Cancelar agendamento:** excluir somente a reserva selecionada; manter Visitor Information e histórico. Impedir cancelamento de reserva com check-in quando o HikCentral não permitir.
@@ -91,7 +91,7 @@ Navegador (HTTPS)
 - A busca remota por período lê páginas do HikCentral, e a operação registra estados sem guardar cartão, foto, código da reserva, token, CPF ou senhas no diário.
 - QA sintético mais recente: 15 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, consulta Renato simulada, recuperação de troca, horários configuráveis, paginação e assinatura.
 - O teste de integração real não foi executado: este checkout não tem credenciais nem catálogo HikCentral configurados, e não há confirmação de host com rota à rede local. Não reutilizar credenciais do EXE; configurar uma credencial própria após disponibilização.
-- O checkout ainda não foi commitado/publicado. A regra de acesso na data de checkout e o servidor de produção continuam pendentes.
+- O código está no `main` remoto e o checkout local está sincronizado. A regra de acesso na data de checkout e o servidor de produção continuam pendentes.
 
 ## 9. Critérios de aceite
 

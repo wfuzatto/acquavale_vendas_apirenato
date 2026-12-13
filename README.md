@@ -39,7 +39,7 @@ No primeiro acesso, crie o administrador. Para uso na rede, publique atrás de u
 
 ## Fluxos implementados
 
-- Cadastro de Visitor Information + reserva em uma chamada de criação.
+- Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva.
 - Troca da reserva: confirma a anterior, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
 - Cancelamento remove o agendamento e preserva o Visitor Information.

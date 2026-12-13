@@ -36,5 +36,13 @@ document.getElementById('lookupReservation').addEventListener('click',async()=>{
   } catch(error) { status.textContent=error.message; }
   finally { button.disabled=false; }
 });
+const registrationForm=document.querySelector('form[action="/register"]');
+registrationForm.addEventListener('submit',event=>{
+  const name=[registrationForm.elements.first_name.value,registrationForm.elements.last_name.value].join(' ').trim();
+  const level=document.getElementById('levelChoice').selectedOptions[0]?.textContent||'';
+  const summary=`Enviar ao HikCentral?\n\nVisitante: ${name}\nApartamento: ${registrationForm.elements.apartment.value||'—'}\nPeríodo: ${registrationForm.elements.entry_date.value} a ${registrationForm.elements.exit_date.value}\nGrupo: ${registrationForm.elements.visitor_group.value}\nNível: ${level}`;
+  if(!window.confirm(summary)){event.preventDefault();return;}
+  const submit=registrationForm.querySelector('button[type="submit"]'); if(submit) submit.disabled=true;
+});
 </script>
 {% endblock %}
