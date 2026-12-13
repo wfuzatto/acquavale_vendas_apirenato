@@ -98,6 +98,14 @@ def test_configured_daily_access_window_is_used_for_both_dates():
     assert configured["exit_at"] == "2026-12-22T18:15:00-03:00"
 
 
+def test_validity_window_rejects_timezone_and_fractional_seconds():
+    data = validate_registration(form())
+    with pytest.raises(FlowError, match="horários válidos"):
+        apply_validity_times(data, "07:30:00+03:00", "18:15:00")
+    with pytest.raises(FlowError, match="horários válidos"):
+        apply_validity_times(data, "07:30:00.5", "18:15:00")
+
+
 def test_cancel_refuses_when_reservation_cannot_be_confirmed(db_path):
     hcp = FakeHikCentral()
     created = create_registration(hcp, validate_registration(form()), "qa")

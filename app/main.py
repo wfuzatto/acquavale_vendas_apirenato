@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import config
 from .database import audit, connect, get_record, init_db, list_records, now_iso, save_record, transaction
 from .flows import (FlowError, apply_validity_times, cancel_reservation, create_registration,
-                    edit_profile, replace_reservation, validate_registration)
+                    edit_profile, parse_daily_time, replace_reservation, validate_registration)
 from .hikcentral_client import HikCentralClient
 from .renato_client import RenatoClient
 from .security import (RateLimitExceeded, csrf_token, enforce_rate_limit, hash_password,
@@ -184,8 +184,8 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
         require_csrf(request, csrf)
         if hik_url and not hik_url.startswith("https://"):
             raise ValueError("A URL do HikCentral deve usar HTTPS.")
-        from datetime import time
-        validity_start, validity_end = time.fromisoformat(validity_start).isoformat(), time.fromisoformat(validity_end).isoformat()
+        validity_start = parse_daily_time(validity_start).isoformat()
+        validity_end = parse_daily_time(validity_end).isoformat()
         set_values({"hik_url": hik_url, "hik_key": hik_key, "hik_secret": hik_secret,
             "hik_ca_file": hik_ca_file, "renato_token_url": renato_token_url,
             "renato_reservation_url": renato_reservation_url, "renato_cpf": renato_cpf,

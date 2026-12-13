@@ -20,6 +20,13 @@ VISITOR_STATUS_NAMES = {
 }
 
 
+def parse_daily_time(value: str) -> time:
+    parsed = time.fromisoformat(str(value))
+    if parsed.tzinfo is not None or parsed.microsecond:
+        raise ValueError("Use horário local HH:MM ou HH:MM:SS, sem fuso ou frações.")
+    return parsed
+
+
 def ensure_reservation_is_pending(hcp, record: dict) -> None:
     visit_time = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     try:
@@ -34,8 +41,8 @@ def ensure_reservation_is_pending(hcp, record: dict) -> None:
 def apply_validity_times(data: dict, start_time: str = "00:00:00",
                          end_time: str = "23:59:59") -> dict:
     try:
-        start = time.fromisoformat(start_time)
-        end = time.fromisoformat(end_time)
+        start = parse_daily_time(start_time)
+        end = parse_daily_time(end_time)
         entry_day = date.fromisoformat(data["entry_at"][:10])
         exit_day = date.fromisoformat(data["exit_at"][:10])
     except (ValueError, KeyError, TypeError) as exc:
