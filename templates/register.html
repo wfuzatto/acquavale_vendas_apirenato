@@ -12,12 +12,28 @@
 <label>Entrada *<input type="date" name="entry_date" required></label>
 <label>Saída / validade até *<input type="date" name="exit_date" required><small id="ticketDays" class="field-hint" aria-live="polite">Informe as datas para calcular os dias do ingresso (máximo 9).</small></label>
 <label>Cartão / pulseira NFC<input name="card_number" maxlength="32" autocomplete="off"></label>
-<label>Foto facial (JPEG até 2 MB)<input type="file" name="photo" accept="image/jpeg"></label>
+<label>Foto facial (JPEG até 2 MB)<input id="photoInput" type="file" name="photo" accept="image/jpeg"><small class="field-hint">Escolha um arquivo ou capture pela webcam.</small></label>
+<div class="face-capture wide"><div class="face-actions"><button type="button" class="button" id="openCamera">Abrir câmera</button><button type="button" class="button" id="capturePhoto" disabled>Capturar foto</button></div><video id="cameraPreview" autoplay muted playsinline hidden></video><img id="photoPreview" alt="Prévia da foto facial" hidden><canvas id="photoCanvas" hidden></canvas><span id="cameraStatus" class="field-hint" role="status" aria-live="polite"></span></div>
 <div class="wide notice info">O perfil da catraca determina as faixas de horário. Selecione o nível associado às catracas desejadas.</div>
 <div class="wide"><button class="primary">Conferir e cadastrar</button></div>
 </form></section>
 <script>
 const s=document.getElementById('levelChoice');s.addEventListener('change',()=>{const o=s.options[s.selectedIndex];document.getElementById('levelId').value=o.dataset.id||'';document.getElementById('levelName').value=o.dataset.name||'';});
+const photoInput=document.getElementById('photoInput'), cameraVideo=document.getElementById('cameraPreview'), photoPreview=document.getElementById('photoPreview'), photoCanvas=document.getElementById('photoCanvas'), cameraStatus=document.getElementById('cameraStatus'), captureButton=document.getElementById('capturePhoto');
+let cameraStream=null, photoPreviewUrl='';
+function closeCamera(){if(cameraStream){cameraStream.getTracks().forEach(track=>track.stop());cameraStream=null;}cameraVideo.srcObject=null;cameraVideo.hidden=true;captureButton.disabled=true;}
+document.getElementById('openCamera').addEventListener('click',async()=>{
+  closeCamera();
+  if(!navigator.mediaDevices?.getUserMedia){cameraStatus.textContent='Câmera indisponível. Abra o sistema em HTTPS ou escolha uma foto JPEG.';return;}
+  try{cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});cameraVideo.srcObject=cameraStream;cameraVideo.hidden=false;photoPreview.hidden=true;captureButton.disabled=false;cameraStatus.textContent='Enquadre o rosto e capture a foto.';}
+  catch(error){cameraStatus.textContent=error.name==='NotAllowedError'?'Permita o acesso à câmera ou escolha uma foto JPEG.':'Não foi possível abrir a câmera. Escolha uma foto JPEG.';}
+});
+document.getElementById('capturePhoto').addEventListener('click',()=>{
+  if(!cameraStream||!cameraVideo.videoWidth)return;
+  const scale=Math.min(1,1600/Math.max(cameraVideo.videoWidth,cameraVideo.videoHeight));photoCanvas.width=Math.round(cameraVideo.videoWidth*scale);photoCanvas.height=Math.round(cameraVideo.videoHeight*scale);photoCanvas.getContext('2d').drawImage(cameraVideo,0,0,photoCanvas.width,photoCanvas.height);
+  photoCanvas.toBlob(blob=>{if(!blob){cameraStatus.textContent='Falha ao capturar a foto. Tente novamente.';return;}const transfer=new DataTransfer();transfer.items.add(new File([blob],'visitor-face.jpg',{type:'image/jpeg'}));photoInput.files=transfer.files;if(photoPreviewUrl)URL.revokeObjectURL(photoPreviewUrl);photoPreviewUrl=URL.createObjectURL(blob);photoPreview.src=photoPreviewUrl;photoPreview.hidden=false;cameraStatus.textContent='Foto capturada e pronta para envio.';closeCamera();},'image/jpeg',0.92);
+});
+photoInput.addEventListener('change',()=>{const file=photoInput.files?.[0];if(!file)return;if(photoPreviewUrl)URL.revokeObjectURL(photoPreviewUrl);photoPreviewUrl=URL.createObjectURL(file);photoPreview.src=photoPreviewUrl;photoPreview.hidden=false;cameraStatus.textContent='Arquivo selecionado: '+file.name;});
 const entryDate=document.querySelector('[name="entry_date"]'), exitDate=document.querySelector('[name="exit_date"]');
 function updateTicketDays(){const hint=document.getElementById('ticketDays');if(!entryDate.value||!exitDate.value){hint.textContent='Informe as datas para calcular os dias do ingresso (máximo 9).';return;}const days=Math.round((Date.parse(exitDate.value+'T00:00:00Z')-Date.parse(entryDate.value+'T00:00:00Z'))/86400000)+1;hint.textContent=days>0?`${days} dia(s) de ingresso · permitido de 1 a 9.`:'A saída deve ser igual ou posterior à entrada.';hint.classList.toggle('error',days<1||days>9);}
 entryDate.addEventListener('change',updateTicketDays);exitDate.addEventListener('change',updateTicketDays);
@@ -47,6 +63,7 @@ registrationForm.addEventListener('submit',event=>{
   const days=Math.round((Date.parse(registrationForm.elements.exit_date.value+'T00:00:00Z')-Date.parse(registrationForm.elements.entry_date.value+'T00:00:00Z'))/86400000)+1;
   const summary=`Enviar ao HikCentral?\n\nVisitante: ${name}\nApartamento: ${registrationForm.elements.apartment.value||'—'}\nPeríodo: ${registrationForm.elements.entry_date.value} a ${registrationForm.elements.exit_date.value} (${days} dia(s))\nGrupo: ${registrationForm.elements.visitor_group.value}\nNível: ${level}`;
   if(!window.confirm(summary)){event.preventDefault();return;}
+  closeCamera();
   const submit=registrationForm.querySelector('button[type="submit"]'); if(submit) submit.disabled=true;
 });
 </script>

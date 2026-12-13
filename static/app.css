@@ -2,3 +2,5 @@
 .reservation-lookup{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:end}.reservation-lookup label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}.reservation-lookup span{grid-column:1/-1;color:#315b8a;font-size:13px;min-height:1.2em}@media(max-width:760px){.reservation-lookup{grid-template-columns:1fr}.reservation-lookup span{grid-column:auto}}
 
 .field-hint{font-size:12px;font-weight:400;color:#60758c}.field-hint.error{color:#9e2118}
+
+.face-capture{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.face-actions{display:flex;gap:8px}.face-capture video,.face-capture img{display:block;max-width:min(100%,420px);max-height:300px;object-fit:contain;border-radius:8px;background:#eaf1f8}.face-capture [hidden]{display:none}.face-capture button:disabled{opacity:.55;cursor:not-allowed}
