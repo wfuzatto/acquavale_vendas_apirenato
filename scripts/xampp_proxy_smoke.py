@@ -298,6 +298,9 @@ def main() -> int:
             "APP_SECRET": "qa-" + os.urandom(48).hex(),
             "APP_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
             "APP_SECURE_COOKIES": "true",
+            # Do not inherit a developer's bootstrap admin password from .env;
+            # this E2E must exercise first-account setup in its temporary DB.
+            "APP_ADMIN_PASSWORD": "",
             "APP_DATA_DIR": str(data_dir),
             "APP_DB_PATH": str(temp / "qa.sqlite3"),
         })
@@ -522,6 +525,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 
 
