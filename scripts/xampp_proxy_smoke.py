@@ -247,14 +247,22 @@ def post_form(opener, url: str, fields: dict[str, str], files=None):
 
 
 def apache_config(root: Path, port: int, backend_port: int, temp: Path,
-                  cert_path: Path, key_path: Path) -> str:
+                  cert_path: Path, key_path: Path, vhost_template: Path) -> str:
     quote = lambda path: str(path).replace("\\", "/")
     modules = root / "modules"
+    vhost = vhost_template.read_text(encoding="utf-8")
+    vhost = (vhost.replace("Listen 8443", f"Listen 127.0.0.1:{port}")
+             .replace("<VirtualHost *:8443>", f"<VirtualHost 127.0.0.1:{port}>")
+             .replace("catraca.exemplo.interno", "127.0.0.1")
+             .replace("C:/caminho/certificado.crt", quote(cert_path))
+             .replace("C:/caminho/chave-privada.key", quote(key_path))
+             .replace("127.0.0.1:8080", f"127.0.0.1:{backend_port}")
+             .replace("logs/apirenato-error.log", quote(temp / "apache-error.log"))
+             .replace("logs/apirenato-access.log", quote(temp / "apache-access.log")))
     return f'''ServerRoot "{quote(root)}"
-Listen 127.0.0.1:{port}
 ServerName localhost
 PidFile "{quote(temp / 'httpd.pid')}"
-ErrorLog "{quote(temp / 'apache-error.log')}"
+ErrorLog "{quote(temp / 'apache-main-error.log')}"
 LogLevel warn
 LoadModule authz_core_module "{quote(modules / 'mod_authz_core.so')}"
 LoadModule authz_host_module "{quote(modules / 'mod_authz_host.so')}"
@@ -266,16 +274,7 @@ LoadModule socache_shmcb_module "{quote(modules / 'mod_socache_shmcb.so')}"
 LoadModule ssl_module "{quote(modules / 'mod_ssl.so')}"
 LogFormat "%h %l %u %t \\"%r\\" %>s %b" common
 CustomLog "{quote(temp / 'apache-access.log')}" common
-<VirtualHost 127.0.0.1:{port}>
-  SSLEngine on
-  SSLCertificateFile "{quote(cert_path)}"
-  SSLCertificateKeyFile "{quote(key_path)}"
-  ProxyRequests Off
-  ProxyPreserveHost On
-  RequestHeader set X-Forwarded-Proto "https"
-  ProxyPass / http://127.0.0.1:{backend_port}/ retry=0
-  ProxyPassReverse / http://127.0.0.1:{backend_port}/
-</VirtualHost>
+{vhost}
 '''
 
 
@@ -306,7 +305,9 @@ def main() -> int:
         cert_path, key_path = certificate_pair(temp)
         app_url = f"https://127.0.0.1:{proxy_port}"
         conf.write_text(apache_config(apache_root, proxy_port, backend_port, temp,
-                                      cert_path, key_path), encoding="utf-8")
+                                      cert_path, key_path,
+                                      repo / "deploy" / "xampp" / "apirenato-isolated-port.conf.example"),
+                        encoding="utf-8")
         with (temp / "uvicorn.log").open("wb") as uvicorn_log, (temp / "apache-console.log").open("wb") as apache_log:
             backend = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
@@ -521,6 +522,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 
 

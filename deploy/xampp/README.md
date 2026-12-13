@@ -39,6 +39,18 @@ O exemplo redireciona HTTP para HTTPS e encaminha o domínio ao Uvicorn local. O
 
 Se o XAMPP já hospeda outros sites, não substitua o VirtualHost padrão nem o DocumentRoot deles. Use um hostname dedicado com certificado correspondente ou uma porta HTTPS separada; confira o roteamento com `httpd.exe -S` e mantenha os sites atuais intactos. Certificado autoassinado exige que as estações clientes confiem nele.
 
+### Opção isolada para um XAMPP já em uso
+
+O exemplo [apirenato-isolated-port.conf.example](apirenato-isolated-port.conf.example) publica o app em uma porta HTTPS própria (`8443`), mantendo os VirtualHosts atuais em 80/443.
+
+1. Copie o exemplo para `C:\xampp\apache\conf\extra\httpd-apirenato.conf`; ajuste `ServerName` e os caminhos do certificado e da chave. O certificado precisa cobrir o DNS ou IP usado pelos clientes.
+2. Em `C:\xampp\apache\conf\httpd.conf`, adicione uma única linha `Include conf/extra/httpd-apirenato.conf`. Faça backup antes de editar.
+3. Rode `C:\xampp\apache\bin\httpd.exe -t`. Só reinicie o serviço Apache se retornar `Syntax OK`; a reinicialização interrompe por alguns segundos os demais sites do XAMPP.
+4. Restrinja a porta 8443 ao segmento de rede dos operadores no Firewall do Windows. Configure o FastAPI para iniciar em `127.0.0.1:8080` pelo Agendador de Tarefas e teste `/health` e `https://<servidor>:8443/`.
+5. Instale o certificado raiz confiável nas estações se o certificado for autoassinado. Confira também, após a reinicialização, que os sites antigos continuam acessíveis.
+
+Para reverter, remova o `Include` e a linha `Listen 8443` da configuração incluída, valide com `httpd.exe -t` e reinicie o Apache. A aplicação e seus dados ficam fora de `htdocs`.
+
 Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execute no ambiente virtual do projeto:
 
 ```powershell
@@ -52,6 +64,7 @@ O teste abre FastAPI e um Apache temporário em portas livres, usa um certificad
 Agende `python -m app.backup` diariamente usando o mesmo ambiente e `APP_DATA_DIR`. Copie os backups para armazenamento separado. Atualizações do código devem preservar `.env` e a pasta de dados; pare a tarefa Python, atualize o checkout, instale dependências e reinicie a tarefa. Valide `/health` antes de liberar o acesso.
 
 Este guia prepara o modo de implantação, mas não configura o XAMPP desta máquina nem substitui a homologação na rede real do HikCentral.
+
 
 
 

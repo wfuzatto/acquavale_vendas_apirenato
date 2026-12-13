@@ -1,0 +1,20 @@
+Listen 8443
+
+<VirtualHost *:8443>
+    # Use a dedicated DNS name, or the server IP if the TLS certificate covers it.
+    ServerName catraca.exemplo.interno
+
+    SSLEngine on
+    SSLCertificateFile "C:/caminho/certificado.crt"
+    SSLCertificateKeyFile "C:/caminho/chave-privada.key"
+
+    ProxyRequests Off
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    ProxyPass / http://127.0.0.1:8080/ retry=0 connectiontimeout=5 timeout=40
+    ProxyPassReverse / http://127.0.0.1:8080/
+
+    ErrorLog "logs/apirenato-error.log"
+    CustomLog "logs/apirenato-access.log" combined
+</VirtualHost>
+
