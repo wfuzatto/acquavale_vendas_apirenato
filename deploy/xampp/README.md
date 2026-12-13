@@ -37,6 +37,14 @@ Copie [apirenato-vhosts.conf.example](apirenato-vhosts.conf.example), substitua 
 
 O exemplo redireciona HTTP para HTTPS e encaminha o domínio ao Uvicorn local. O Uvicorn só aceita conexões locais; mantenha a porta 8080 fechada para a rede. Como o Apache já publica as portas 80/443 nesta máquina, inclua o VirtualHost no serviço existente em vez de iniciar outro Apache.
 
+Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execute no ambiente virtual do projeto:
+
+```powershell
+.\\.venv\\Scripts\\python.exe scripts\\xampp_proxy_smoke.py --httpd C:\\xampp\\apache\\bin\\httpd.exe
+```
+
+O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário, confere `/health`, `/setup` e o atributo `Secure` do cookie e encerra ambos os processos removendo os dados temporários.
+
 ## Backup e atualização
 
 Agende `python -m app.backup` diariamente usando o mesmo ambiente e `APP_DATA_DIR`. Copie os backups para armazenamento separado. Atualizações do código devem preservar `.env` e a pasta de dados; pare a tarefa Python, atualize o checkout, instale dependências e reinicie a tarefa. Valide `/health` antes de liberar o acesso.
