@@ -80,7 +80,7 @@ def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
         def post(self, url, data, headers, timeout, verify):
             payload = __import__("json").loads(data)
             self.calls.append((url, payload))
-            if url.endswith("person/single/update"):
+            if url.endswith(("person/single/update", "auth/reapplication")):
                 return Response({"code": "0", "data": ""})
             if url.endswith("personId/personInfo"):
                 return Response({"code": "0", "data": {"personId": "12", "personGivenName": "QA",
@@ -93,7 +93,40 @@ def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
     client.update_person("12", "QA", "Teste", "UH-4")
     assert session.calls[0][1] == {"personId": "12", "personGivenName": "QA",
         "personFamilyName": "Teste", "remark": "UH-4"}
-    assert len(session.calls) == 3
+    assert session.calls[1] == (
+        "https://hik.example/artemis/api/visitor/v1/auth/reapplication",
+        {"visitorId": "12"},
+    )
+    assert len(session.calls) == 4
+
+
+def test_profile_edit_fails_if_hikcentral_reapplication_is_rejected():
+    class Response:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, data, headers, timeout, verify):
+            import json
+            self.calls.append((url, json.loads(data)))
+            if url.endswith("auth/reapplication"):
+                return Response({"code": "500", "msg": "Device application failed"})
+            return Response({"code": "0", "data": ""})
+
+    session = Session()
+    client = HikCentralClient("https://hik.example", "key", "secret", session=session)
+    with pytest.raises(HikCentralError, match="Device application failed"):
+        client.update_person("12", "QA", "Teste", "UH-4")
+    assert [url.rsplit("/", 1)[-1] for url, _ in session.calls] == ["update", "reapplication"]
 
 
 def test_visitor_status_uses_official_status_api_and_rejects_missing_status():

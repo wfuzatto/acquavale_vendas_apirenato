@@ -181,6 +181,10 @@ class HikCentralClient:
         self.post("/artemis/api/resource/v1/person/single/update",
                   {"personId": str(visitor_id), "personGivenName": first,
                    "personFamilyName": last, "remark": remark})
+        # Updating the central person record does not itself confirm that the new
+        # person information has been applied to access-control devices.
+        self.post("/artemis/api/visitor/v1/auth/reapplication",
+                  {"visitorId": str(visitor_id)})
         observed = self.person_info(visitor_id)
         visitor = self.visitor_details(visitor_id)
         if (str(observed.get("personGivenName") or "").strip(),
