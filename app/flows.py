@@ -245,7 +245,12 @@ def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,
     requested["visitor_group"] = visitor_group
     operation_create(op_id, "replace_reservation", "replacement_started", actor,
                      requested, previous=old, visitor_id=old["visitor_id"], appointment_id=old["appointment_id"])
-    existing = hcp.find_appointment(old["appointment_id"], old["entry_at"], old["exit_at"], old["visitor_id"])
+    try:
+        existing = hcp.find_appointment(old["appointment_id"], old["entry_at"],
+                                        old["exit_at"], old["visitor_id"])
+    except Exception as exc:
+        operation_update(op_id, "blocked", error="old_appointment_precheck_failed")
+        raise FlowError("Não foi possível confirmar a reserva antiga no HikCentral; nada foi alterado.") from exc
     if not existing:
         operation_update(op_id, "blocked", error="old_appointment_not_confirmed")
         raise FlowError("A reserva antiga não foi confirmada no HikCentral; nada foi alterado.")
@@ -339,7 +344,12 @@ def cancel_reservation(hcp, record: dict, actor: str) -> None:
     op_id = uuid.uuid4().hex
     operation_create(op_id, "cancel_reservation", "cancel_started", actor, {},
                      previous=record, visitor_id=record["visitor_id"], appointment_id=record["appointment_id"])
-    existing = hcp.find_appointment(record["appointment_id"], record["entry_at"], record["exit_at"], record["visitor_id"])
+    try:
+        existing = hcp.find_appointment(record["appointment_id"], record["entry_at"],
+                                        record["exit_at"], record["visitor_id"])
+    except Exception as exc:
+        operation_update(op_id, "blocked", error="appointment_precheck_failed")
+        raise FlowError("Não foi possível confirmar a reserva no HikCentral; nenhuma alteração foi feita.") from exc
     if not existing:
         operation_update(op_id, "blocked", error="appointment_not_found")
         raise FlowError("A reserva não foi confirmada no HikCentral; atualize a busca.")
