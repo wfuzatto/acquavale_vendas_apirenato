@@ -49,6 +49,8 @@ O exemplo [apirenato-isolated-port.conf.example](apirenato-isolated-port.conf.ex
 4. Restrinja a porta 8443 ao segmento de rede dos operadores no Firewall do Windows. Configure o FastAPI para iniciar em `127.0.0.1:8080` pelo Agendador de Tarefas e teste `/health` e `https://<servidor>:8443/`.
 5. Instale o certificado raiz confiável nas estações se o certificado for autoassinado. Confira também, após a reinicialização, que os sites antigos continuam acessíveis.
 
+Para automatizar as etapas de Apache e firewall, execute `install-isolated-vhost.ps1` como Administrador. Primeiro rode sem `-Apply` para conferir o plano; ele não grava arquivos nesse modo. Depois de iniciar o FastAPI e confirmar `/health`, rode com `-Apply -AllowLocalNetwork`; o script pede a palavra `APLICAR`, cria backup, verifica `httpd.exe -t` antes do restart e reverte os arquivos se a validação ou reinicialização falhar. A regra opcional limita acesso aos perfis Domain/Private e `LocalSubnet`. O script não instala Python nem cria a tarefa do FastAPI; essas etapas continuam no guia acima.
+
 Para reverter, remova o `Include` e a linha `Listen 8443` da configuração incluída, valide com `httpd.exe -t` e reinicie o Apache. A aplicação e seus dados ficam fora de `htdocs`.
 
 Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execute no ambiente virtual do projeto:
@@ -64,6 +66,7 @@ O teste abre FastAPI e um Apache temporário em portas livres, usa um certificad
 Agende `python -m app.backup` diariamente usando o mesmo ambiente e `APP_DATA_DIR`. Copie os backups para armazenamento separado. Atualizações do código devem preservar `.env` e a pasta de dados; pare a tarefa Python, atualize o checkout, instale dependências e reinicie a tarefa. Valide `/health` antes de liberar o acesso.
 
 Este guia prepara o modo de implantação, mas não configura o XAMPP desta máquina nem substitui a homologação na rede real do HikCentral.
+
 
 
 
