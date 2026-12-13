@@ -56,10 +56,10 @@ Navegador (HTTPS)
 8. **Cancelar agendamento:** consultar status atual e excluir somente se estiver “reservado” (0); manter Visitor Information e histórico. Bloquear check-in, outros status e falha ao consultar status.
 9. **Histórico:** buscar por hóspede, apartamento/Remark, período, estado e IDs HikCentral; exibir ações permitidas conforme a reserva/check-in selecionados.
 
-## 6. Decisões de produto pendentes
+## 6. Decisão confirmada e pontos pendentes
 
 1. **Fonte da busca por apartamento:** endpoint oficial do Renato com filtro por UH ou acesso autorizado à base da hotelaria e seu esquema. A API verificada hoje não fornece esse filtro. Sem essa fonte, não é possível preencher reserva apenas digitando apartamento.
-2. **Checkout:** uma reserva de 10 a 12 são 2 diárias, mas não define se o acesso segue válido durante todo o dia 12. Essa regra altera `visitEndTime` no HikCentral e precisa ser definida antes do teste operacional.
+2. **Validade no checkout (confirmada):** a validade do Visitor cobre as datas de entrada e de saída, aplicando em cada data o horário configurado (padrão 00:00:00–23:59:59). Assim, uma reserva de 10 a 12 corresponde a 2 diárias e 3 datas de acesso; o app mantém esses cálculos separados.
 3. **Lista de hóspedes:** confirmar se o provedor retorna os nomes individuais. O retorno atualmente normalizado garante nome principal/contagem, não necessariamente todos os nomes.
 4. **Infraestrutura:** endereço e máquina onde o site rodará, alcance de rede ao HikCentral, certificado HTTPS, volume e rotina de backup do SQLite e política de contas de operador.
 5. **NFC:** webcam funciona no navegador em HTTPS; o ACR122U usa PC/SC e não é atendido com segurança por Web NFC desktop. Para manter leitura automática NFC será necessário um conector local pequeno; sem ele, o campo pode permanecer digitável. Essa escolha não impede o sistema web básico.
@@ -112,5 +112,5 @@ Navegador (HTTPS)
 ## Dependências para homologação e etapas futuras
 
 - Busca por UH/apartamento requer endpoint ou fonte de reservas que ofereça esse filtro; fica fora do escopo inicial, conforme instrução.
-- Definir se o acesso abrange a data do checkout antes de homologar essa regra de validade.
+- Homologar no HikCentral real a validade até o fim configurado do dia do checkout, conforme a regra confirmada.
 - Disponibilizar host dentro da rede do HikCentral, HTTPS e credenciais de integração para homologação.
