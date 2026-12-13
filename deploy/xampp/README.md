@@ -40,7 +40,7 @@ O exemplo redireciona HTTP para HTTPS e encaminha o domínio ao Uvicorn local. O
 Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execute no ambiente virtual do projeto:
 
 ```powershell
-.\\.venv\\Scripts\\python.exe scripts\\xampp_proxy_smoke.py --httpd C:\\xampp\\apache\\bin\\httpd.exe
+.\.venv\Scripts\python.exe scripts\xampp_proxy_smoke.py --httpd C:\xampp\apache\bin\httpd.exe
 ```
 
 O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário, confere `/health`, `/setup` e o atributo `Secure` do cookie e encerra ambos os processos removendo os dados temporários.
