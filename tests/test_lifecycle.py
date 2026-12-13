@@ -54,9 +54,11 @@ def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     assert saved["appointment_id"] == replaced["appointment_id"]
     assert saved["apartment"] == "QA-102"
 
-    # Check both boundary dates are included by entry/exit filters in local history.
-    assert list_records("2026-12-21", "2026-12-21")
-    assert list_records("2026-12-23", "2026-12-23")
+    # Entry and exit filters constrain their respective dates, not period overlap.
+    assert list_records(start="2026-12-21")
+    assert list_records(start="2026-12-22") == []
+    assert list_records(end="2026-12-23")
+    assert list_records(end="2026-12-22") == []
 
     cancel_reservation(hcp, saved, actor)
     assert replaced["appointment_id"] not in hcp.bookings

@@ -108,6 +108,14 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         assert record["visitor_id"] in hcp.profiles
         assert hcp.bookings[record["appointment_id"]]["start"] == "2026-12-20T08:00:00-03:00"
         assert hcp.bookings[record["appointment_id"]]["end"] == "2026-12-22T18:00:00-03:00"
+        hcp.bookings["qa-before-entry"] = {"visitor_id": "qa-outsider-1",
+            "start": "2026-12-19T08:00:00-03:00", "end": "2026-12-21T18:00:00-03:00",
+            "visitor_info": {"visitorId": "qa-outsider-1", "visitorGivenName": "Fora",
+                             "visitorFamilyName": "Entrada"}}
+        hcp.bookings["qa-after-exit"] = {"visitor_id": "qa-outsider-2",
+            "start": "2026-12-21T08:00:00-03:00", "end": "2026-12-23T18:00:00-03:00",
+            "visitor_info": {"visitorId": "qa-outsider-2", "visitorGivenName": "Fora",
+                             "visitorFamilyName": "Saida"}}
 
         edit = client.get("/records/1/edit")
         profile = client.post("/records/1/profile", data={"csrf": csrf_from(edit),
@@ -121,12 +129,15 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
 
         before_search = client.get("/records", params={"entry_from": "2026-12-20", "exit_to": "2026-12-22"})
         assert "QA-teste Hospede-teste" in before_search.text
+        assert "Fora Entrada" not in before_search.text and "Fora Saida" not in before_search.text
         entry_search = client.get("/records", params={"entry_from": "2026-12-20"})
         assert "QA-teste Hospede-teste" in entry_search.text
+        assert "Fora Entrada" not in entry_search.text
         assert hcp.calls[-1] == ("appointments", "2026-12-20T00:00:00-03:00",
                                  "2099-12-31T23:59:59-03:00")
         exit_search = client.get("/records", params={"exit_to": "2026-12-22"})
         assert "QA-teste Hospede-teste" in exit_search.text
+        assert "Fora Saida" not in exit_search.text
         assert hcp.calls[-1] == ("appointments", "2000-01-01T00:00:00-03:00",
                                  "2026-12-22T23:59:59-03:00")
         edit = client.get("/records/1/edit")

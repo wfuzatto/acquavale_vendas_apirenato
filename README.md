@@ -64,7 +64,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva; permite também substituir o cartão e/ou a foto facial sem alterar a reserva, com reaplicação e leitura de confirmação no HikCentral.
 - Troca da reserva: confirma a anterior, verifica que o visitante ainda está no status “reservado”, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
 - Cancelamento verifica o status atual no HikCentral; só remove reserva ainda “reservada” e preserva o Visitor Information. Se houver check-in, aprovação pendente ou falha na leitura de status, não apaga.
-- Busca de reservas no HikCentral pelo período de entrada/saída; fallback para o histórico local se o HikCentral estiver indisponível.
+- Busca de reservas no HikCentral por entrada a partir de uma data e/ou saída até uma data; cada critério filtra seu próprio campo e os resultados remotos são conferidos localmente. Se o HikCentral estiver indisponível, o histórico local aplica os mesmos filtros usando a data local do ISO 8601.
 - Configurações e diagnóstico de grupos/níveis de acesso, horários diários de validade e API Renato.
 
 ## Limitações desta entrega

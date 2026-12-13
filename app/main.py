@@ -358,6 +358,15 @@ def records_page(request: Request, user=Depends(current_user), entry_from: str =
                 local = {r["appointment_id"]: dict(r) for r in db.execute("SELECT * FROM records").fetchall()}
             for row in remote:
                 row.update(local.get(row["appointment_id"], {}))
+                try:
+                    arrival = date.fromisoformat(str(row.get("entry_at") or "")[:10])
+                    departure = date.fromisoformat(str(row.get("exit_at") or "")[:10])
+                except ValueError:
+                    continue
+                if entry_from and arrival < start:
+                    continue
+                if exit_to and departure > end:
+                    continue
                 haystack = " ".join(str(row.get(k) or "") for k in
                                     ("first_name", "last_name", "apartment", "reservation_code"))
                 if not term or term.casefold() in haystack.casefold():

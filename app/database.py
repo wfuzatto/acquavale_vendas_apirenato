@@ -138,10 +138,10 @@ def list_records(start: str = "", end: str = "", term: str = "", limit: int = 30
     sql = "SELECT * FROM records WHERE status!='cancelled'"
     args: list[object] = []
     if start:
-        sql += " AND date(entry_at) <= date(?) AND date(exit_at) >= date(?)"
-        args += [end or start, start]
-    if end and not start:
-        sql += " AND date(entry_at) <= date(?)"
+        sql += " AND substr(entry_at,1,10) >= ?"
+        args.append(start)
+    if end:
+        sql += " AND substr(exit_at,1,10) <= ?"
         args.append(end)
     if term:
         sql += " AND (first_name LIKE ? OR last_name LIKE ? OR apartment LIKE ? OR reservation_code LIKE ?)"
