@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -74,11 +75,29 @@ def init_db(path: Path | None = None) -> None:
           entity_id TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS form_submissions (
+          action TEXT NOT NULL, token_hash TEXT NOT NULL, created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL, PRIMARY KEY(action, token_hash)
+        );
         """)
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def claim_form_submission(action: str, token: str, actor: str) -> bool:
+    token = str(token or "")
+    if not action or not actor or len(token) < 32 or len(token) > 200:
+        raise ValueError("Chave de envio inválida; atualize o formulário antes de cadastrar.")
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    try:
+        with transaction() as db:
+            db.execute("INSERT INTO form_submissions(action,token_hash,created_by,created_at) VALUES(?,?,?,?)",
+                       (action, token_hash, actor, now_iso()))
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
 def audit(actor: str, action: str, entity_id: str = "", outcome: str = "ok") -> None:

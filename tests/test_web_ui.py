@@ -17,6 +17,12 @@ def csrf_from(response):
     return match.group(1)
 
 
+def hidden_value(response, name):
+    match = re.search(r'name="' + re.escape(name) + r'" value="([^"]+)"', response.text)
+    assert match, response.text[:500]
+    return match.group(1)
+
+
 def test_remote_search_rows_support_nested_hikcentral_visitor_info():
     rows = remote_rows({"list": [{"appointRecordId": "ap-8", "appointStartTime": "2026-12-20T00:00:00-03:00",
         "appointEndTime": "2026-12-21T23:59:59-03:00", "VisitorInfoList": [{"VisitorInfo": {
@@ -99,7 +105,8 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         assert 'id="ticketDays"' in register.text
         assert 'id="openCamera"' in register.text and "getUserMedia" in register.text
         created_response = client.post("/register", data={
-            "csrf": csrf_from(register), "first_name": "QA", "last_name": "Hospede",
+            "csrf": csrf_from(register), "submission_token": hidden_value(register, "submission_token"),
+            "first_name": "QA", "last_name": "Hospede",
             "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
             "apartment": "QA-201", "reservation_code": "QA-CODE", "entry_date": "2026-12-20",
             "exit_date": "2026-12-22", "card_number": "QA201"}, follow_redirects=False)
@@ -177,7 +184,8 @@ def test_web_registration_accepts_facial_photo_without_card(db_path, monkeypatch
                     "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"})})
         register = client.get("/register")
         response = client.post("/register", data={
-            "csrf": csrf_from(register), "first_name": "QA", "last_name": "Facial",
+            "csrf": csrf_from(register), "submission_token": hidden_value(register, "submission_token"),
+            "first_name": "QA", "last_name": "Facial",
             "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
             "apartment": "QA-FACE", "entry_date": "2026-12-20", "exit_date": "2026-12-21",
             "card_number": ""}, files={"photo": ("face.jpg", face, "image/jpeg")}, follow_redirects=False)
@@ -186,3 +194,33 @@ def test_web_registration_accepts_facial_photo_without_card(db_path, monkeypatch
         record = get_record(1)
         stored = hcp.visitor_details(record["visitor_id"])
         assert base64.b64decode(stored["faces"][0]["faceData"]) == face
+
+
+def test_web_registration_replay_with_same_submission_token_creates_only_once(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    hcp = FakeHikCentral()
+    monkeypatch.setattr(main, "hcp", lambda: hcp)
+    from app.settings_store import set_values
+    set_values({"group:group-1": "Hospedes Vale",
+                "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"})})
+    with TestClient(app) as client:
+        setup = client.get("/setup")
+        client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa-replay",
+                                     "password": "test-password-123"})
+        register = client.get("/register")
+        payload = {"csrf": csrf_from(register),
+            "submission_token": hidden_value(register, "submission_token"),
+            "first_name": "QA", "last_name": "Replay", "visitor_group": "Hospedes Vale",
+            "level_id": "level-1", "level_name": "VISITANTE_VALE", "apartment": "QA-REPLAY",
+            "entry_date": "2026-12-20", "exit_date": "2026-12-20", "card_number": "QAREPLAY1"}
+
+        first = client.post("/register", data=payload, follow_redirects=False)
+        replay = client.post("/register", data=payload, follow_redirects=False)
+
+        assert first.status_code == replay.status_code == 303
+        assert first.headers["location"] == "/records"
+        assert replay.headers["location"] == "/register"
+        assert hcp.calls.count("create_appointment") == 1
+        assert len(hcp.bookings) == 1
+        warning = client.get("/register")
+        assert "já foi enviado ou está em andamento" in warning.text

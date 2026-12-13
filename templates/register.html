@@ -3,6 +3,7 @@
 {% if not groups or not levels %}<div class="notice warning">Sincronize os grupos e níveis em Configurações antes de cadastrar.</div>{% endif %}
 <form method="post" action="/register" enctype="multipart/form-data" class="form-grid">
 <input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="submission_token" value="{{ submission_token }}">
 <label>Nome *<input name="first_name" required maxlength="64"></label>
 <label>Sobrenome *<input name="last_name" required maxlength="64"></label>
 <label>Grupo Visitor *<select name="visitor_group" required><option value="">Selecione</option>{% for g in groups %}<option value="{{ g.name }}" {% if preferred_group == g.name %}selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
@@ -15,7 +16,7 @@
 <label>Foto facial (JPEG até 2 MB)<input id="photoInput" type="file" name="photo" accept="image/jpeg"><small class="field-hint">Escolha um arquivo ou capture pela webcam.</small></label>
 <div class="face-capture wide"><div class="face-actions"><button type="button" class="button" id="openCamera">Abrir câmera</button><button type="button" class="button" id="capturePhoto" disabled>Capturar foto</button></div><video id="cameraPreview" autoplay muted playsinline hidden></video><img id="photoPreview" alt="Prévia da foto facial" hidden><canvas id="photoCanvas" hidden></canvas><span id="cameraStatus" class="field-hint" role="status" aria-live="polite"></span></div>
 <div class="wide notice info">O perfil da catraca determina as faixas de horário. Selecione o nível associado às catracas desejadas.</div>
-<div class="wide"><button class="primary">Conferir e cadastrar</button></div>
+<div class="wide"><button class="primary" id="submitRegistration">Conferir e cadastrar</button></div>
 </form></section>
 <script>
 const s=document.getElementById('levelChoice');s.addEventListener('change',()=>{const o=s.options[s.selectedIndex];document.getElementById('levelId').value=o.dataset.id||'';document.getElementById('levelName').value=o.dataset.name||'';});
@@ -64,7 +65,7 @@ registrationForm.addEventListener('submit',event=>{
   const summary=`Enviar ao HikCentral?\n\nVisitante: ${name}\nApartamento: ${registrationForm.elements.apartment.value||'—'}\nPeríodo: ${registrationForm.elements.entry_date.value} a ${registrationForm.elements.exit_date.value} (${days} dia(s))\nGrupo: ${registrationForm.elements.visitor_group.value}\nNível: ${level}`;
   if(!window.confirm(summary)){event.preventDefault();return;}
   closeCamera();
-  const submit=registrationForm.querySelector('button[type="submit"]'); if(submit) submit.disabled=true;
+  const submit=registrationForm.querySelector('button[type="submit"]'); if(submit){submit.disabled=true;submit.textContent='Enviando cadastro…';}
 });
 </script>
 {% endblock %}

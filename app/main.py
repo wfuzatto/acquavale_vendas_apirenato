@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from contextlib import asynccontextmanager
 from datetime import date
 
@@ -11,7 +12,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import config
-from .database import audit, connect, get_record, init_db, list_records, now_iso, save_record, transaction
+from .database import (audit, claim_form_submission, connect, get_record, init_db,
+                       list_records, now_iso, save_record, transaction)
 from .flows import (FlowError, apply_validity_times, cancel_reservation, create_registration,
                     edit_profile, parse_daily_time, replace_reservation, validate_registration)
 from .hikcentral_client import HikCentralClient, _visitor_info
@@ -288,11 +290,13 @@ def registration_page(request: Request, user=Depends(current_user)):
     groups, levels = choices()
     values = get_values()
     return render(request, "register.html", user, groups=groups, levels=levels,
-                  preferred_group=values.get("preferred_group", ""))
+                  preferred_group=values.get("preferred_group", ""),
+                  submission_token=secrets.token_urlsafe(32))
 
 
 @app.post("/register")
 async def register(request: Request, user=Depends(current_user), csrf: str = Form(...),
+                   submission_token: str = Form(...),
                    first_name: str = Form(...), last_name: str = Form(...), visitor_group: str = Form(...),
                    level_id: str = Form(...), level_name: str = Form(...), apartment: str = Form(""),
                    reservation_code: str = Form(""), entry_date: str = Form(...), exit_date: str = Form(...),
@@ -313,6 +317,10 @@ async def register(request: Request, user=Depends(current_user), csrf: str = For
             raise FlowError("Selecione um grupo Visitor sincronizado do HikCentral.")
         if not any(l["id"] == data["level_id"] and l["name"] == data["level_name"] for l in levels):
             raise FlowError("Selecione um nível de acesso sincronizado do HikCentral.")
+        if not claim_form_submission("create_visitor_reservation", submission_token, user["username"]):
+            audit(user["username"], "create_visitor_reservation", outcome="duplicate_blocked")
+            flash(request, "error", "Este formulário já foi enviado ou está em andamento. Confira os cadastros antes de tentar novamente.")
+            return RedirectResponse("/register", status_code=303)
         result = create_registration(hcp(), data, user["username"])
         audit(user["username"], "create_visitor_reservation", str(result["record_id"]), "confirmed")
         flash(request, "message", f"Cadastro confirmado · Visitor {result['visitor_id']} · Reserva {result['appointment_id']}.")
