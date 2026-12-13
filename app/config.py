@@ -21,7 +21,6 @@ SECURE_COOKIES = os.getenv("APP_SECURE_COOKIES", "true").lower() not in {"0", "f
 
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (DATA_DIR / "private" / "photos").mkdir(parents=True, exist_ok=True)
 
 
 def session_secret() -> str:

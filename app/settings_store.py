@@ -6,7 +6,7 @@ from . import config
 from .database import connect, now_iso, transaction
 
 
-SECRET_FIELDS = {"hik_secret", "renato_api_key", "renato_cpf", "renato_password"}
+SECRET_FIELDS = {"hik_secret", "renato_cpf", "renato_password"}
 
 
 def _fernet() -> Fernet:
