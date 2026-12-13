@@ -37,6 +37,12 @@ No primeiro acesso, crie o administrador. Para uso na rede, publique atrás de u
 - Na tela de cadastro, “Consultar reserva” usa esse fluxo no servidor e preenche hóspede principal, apartamento, entrada, saída e diárias; o operador revisa e complementa o cadastro. A integração Expresso conhecida fornece contagem de hóspedes, mas nem sempre a lista individual de nomes.
 - O app usa SQLite transacional, armazenado em `data/`, fora do diretório público.
 
+## Backup e restauração
+
+Agende diariamente `python -m app.backup` no mesmo host. O comando usa a API de backup do SQLite, verifica a integridade e mantém 30 dias em `data/backups/`.
+
+Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de backup selecionado para `data/catraca.sqlite3`. Guarde o `.env` (em especial `APP_ENCRYPTION_KEY`) separadamente em local seguro: sem essa chave, as credenciais salvas não podem ser descriptografadas.
+
 ## Fluxos implementados
 
 - Cadastro confirmado pelo operador antes de criar Visitor Information + reserva no HikCentral.

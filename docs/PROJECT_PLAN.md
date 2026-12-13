@@ -1,7 +1,7 @@
 # Projeto: Cadastro Catraca Web — APIRenato
 
-**Status:** MVP publicado no `main` do repositório isolado (commit `fa6fddb`); desenvolvimento e homologação seguem em andamento. Ainda não homologado em HikCentral real nem implantado.
-**Repositório alvo:** [wfuzatto/acquavale_vendas_apirenato](https://github.com/wfuzatto/acquavale_vendas_apirenato), atualmente vazio.
+**Status:** MVP web publicado no `main` do repositório isolado; desenvolvimento e homologação seguem em andamento. Ainda não homologado em HikCentral real nem implantado.
+**Repositório alvo:** [wfuzatto/acquavale_vendas_apirenato](https://github.com/wfuzatto/acquavale_vendas_apirenato).
 
 ## 1. Objetivo
 
@@ -13,7 +13,7 @@ O projeto não copiará arquivos, classes, funções ou testes da aplicação EX
 
 ## 2. O que já foi verificado
 
-- O repositório `acquavale_vendas_apirenato` foi criado vazio e agora contém o MVP web independente; não compartilha arquivos com o EXE.
+- O repositório `acquavale_vendas_apirenato` contém o MVP web independente; não compartilha arquivos com o EXE.
 - O backend AcquaVale Vendas usa PHP/MySQL. A consulta de reserva existente é uma rota JSON, mas depende de sessão web/CSRF; a API de integração usa uma chave Bearer estática.
 - O cliente Expresso do backend faz `POST /api/obter_token` com CPF/senha e depois `POST /api/reserva` com o token e o **código completo** da reserva. Os dados retornados podem conter hóspedes, apartamento/UH e datas.
 - A API atual não busca reserva por apartamento: o Expresso só consulta pelo código completo; o apartamento é um dado retornado depois. As sugestões antigas do iPlate procuram código/nome, não UH. A busca por apartamento precisa de um endpoint oficial ou de uma fonte autorizada de reservas que permita filtrar por UH.
@@ -74,7 +74,7 @@ Navegador (HTTPS)
 
 ## 8. Plano de desenvolvimento e testes
 
-1. Preparar estrutura limpa e documentação no repositório vazio; não importar código do EXE. Usar Python/FastAPI, que está disponível no host de desenvolvimento; o processo ficará rodando como serviço web.
+1. Preparar estrutura limpa e documentação no repositório dedicado; não importar código do EXE. Usar Python/FastAPI, que está disponível no host de desenvolvimento; o processo ficará rodando como serviço web.
 2. Criar autenticação, tela de configurações e diagnóstico (API Renato, HikCentral, TLS, grupos e níveis).
 3. Criar o cliente Renato e consulta por código completo com token no servidor, sem busca por apartamento nesta entrega. Cobrir token, expiração, timeout e erros usando fixtures.
 4. Criar o cliente HikCentral do zero e testar assinatura HMAC, payloads, TLS, respostas e confirmações por leitura com transporte simulado.
@@ -89,9 +89,10 @@ Navegador (HTTPS)
 - Aplicação e telas de login/configuração/cadastro/histórico/edição foram criadas no repositório local isolado.
 - A consulta por código completo da reserva agora chama os dois POSTs Expresso no servidor e preenche nome principal, UH, entrada, saída e diárias; não consulta por UH. A API conhecida fornece contagem, mas não garante nomes individuais de todos os hóspedes.
 - A busca remota por período lê páginas do HikCentral, e a operação registra estados sem guardar cartão, foto, código da reserva, token, CPF ou senhas no diário.
-- QA sintético mais recente: 15 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, consulta Renato simulada, recuperação de troca, horários configuráveis, paginação e assinatura.
+- QA sintético mais recente: 17 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, consulta Renato simulada, recuperação de troca, horários configuráveis, paginação, assinatura e backup/verificação de integridade do SQLite.
 - O teste de integração real não foi executado: este checkout não tem credenciais nem catálogo HikCentral configurados, e não há confirmação de host com rota à rede local. Não reutilizar credenciais do EXE; configurar uma credencial própria após disponibilização.
 - O código está no `main` remoto e o checkout local está sincronizado. A regra de acesso na data de checkout e o servidor de produção continuam pendentes.
+- O utilitário `python -m app.backup` cria snapshots consistentes do SQLite, confere integridade e aplica retenção; o backup diário ainda precisa ser agendado no host de produção.
 
 ## 9. Critérios de aceite
 
