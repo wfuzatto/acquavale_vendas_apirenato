@@ -66,7 +66,7 @@ Navegador (HTTPS)
 
 ## 7. Segurança, integridade e recuperação
 
-- HTTPS obrigatório; sessão e CSRF no site; autorização por perfil; rate limit na busca; logs sem senha, token, AppSecret, CPF, foto ou corpo integral da reserva.
+- HTTPS obrigatório em produção; sessão e CSRF no site; rate limit de login e consultas externas; logs sem senha, token, AppSecret, CPF, foto ou corpo integral da reserva. O MVP tem uma conta inicial de administrador; gestão de múltiplos operadores não foi incluída.
 - Segredos fora do diretório público e nunca no HTML/JavaScript, Git ou banco sem proteção.
 - Banco local para trilha de operação e recuperação: estados `started`, `appointment_created`, `profile_updated`, `checkin_created`, `confirmed`, `failed/uncertain`; gravação transacional antes de qualquer escrita remota.
 - Chave de idempotência interna por ação, verificação remota antes de repetir uma escrita, auditoria com operador/hora/IDs e política de retenção para fotos e dados pessoais.
@@ -89,10 +89,11 @@ Navegador (HTTPS)
 - Aplicação e telas de login/configuração/cadastro/histórico/edição foram criadas no repositório local isolado.
 - A consulta por código completo da reserva agora chama os dois POSTs Expresso no servidor e preenche nome principal, UH, entrada, saída e diárias; não consulta por UH. A API conhecida fornece contagem, mas não garante nomes individuais de todos os hóspedes.
 - A busca remota por período lê páginas do HikCentral, e a operação registra estados sem guardar cartão, foto, código da reserva, token, CPF ou senhas no diário.
-- QA sintético mais recente: 17 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, consulta Renato simulada, recuperação de troca, horários configuráveis, paginação, assinatura e backup/verificação de integridade do SQLite.
+- QA sintético mais recente: 19 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, edição após cancelamento, consulta Renato simulada, recuperação de troca, edição incerta sem repetição cega, controle de frequência, horários configuráveis, paginação, assinatura e backup/verificação de integridade do SQLite.
 - O teste de integração real não foi executado: este checkout não tem credenciais nem catálogo HikCentral configurados, e não há confirmação de host com rota à rede local. Não reutilizar credenciais do EXE; configurar uma credencial própria após disponibilização.
-- O código está no `main` remoto e o checkout local está sincronizado. A regra de acesso na data de checkout e o servidor de produção continuam pendentes.
+- O código está no `main` remoto e o checkout local está sincronizado. O serviço de produção continua pendente.
 - O utilitário `python -m app.backup` cria snapshots consistentes do SQLite, confere integridade e aplica retenção; o backup diário ainda precisa ser agendado no host de produção.
+- O `.env.example` usa cookies compatíveis com HTTP local; em produção a configuração exige HTTPS e `APP_SECURE_COOKIES=true`.
 
 ## 9. Critérios de aceite
 

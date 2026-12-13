@@ -27,7 +27,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080
 ```
 
-No primeiro acesso, crie o administrador. Para uso na rede, publique atrás de um proxy HTTPS em um host que tenha rota de rede até o HikCentral. Não exponha o servidor embutido diretamente à internet.
+No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `APP_SECURE_COOKIES=false`. Para produção, publique atrás de um proxy HTTPS em um host que tenha rota de rede até o HikCentral e defina `APP_SECURE_COOKIES=true`. Não exponha o servidor embutido diretamente à internet.
 
 ## Integrações
 

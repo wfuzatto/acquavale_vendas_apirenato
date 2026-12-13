@@ -8,6 +8,7 @@ class FakeHikCentral:
         self.calls = []
         self.next_id = 100
         self.replacement_mode = "ok"
+        self.profile_update_mode = "ok"
 
     def create_appointment(self, visitor, level):
         self.calls.append("create_appointment")
@@ -60,6 +61,9 @@ class FakeHikCentral:
         self.profiles[str(visitor_id)]["visitorGivenName"] = first
         self.profiles[str(visitor_id)]["visitorFamilyName"] = last
         self.profiles[str(visitor_id)]["remark"] = remark
+        if self.profile_update_mode == "response_lost":
+            self.profile_update_mode = "ok"
+            raise TimeoutError("simulated profile update response lost")
 
     def person_info(self, visitor_id):
         return {"personId": str(visitor_id),

@@ -116,16 +116,35 @@ def create_registration(hcp, data: dict, actor: str) -> dict:
     return {"record_id": record_id, **saved}
 
 
-def edit_profile(hcp, record: dict, first: str, last: str, apartment: str | None = None) -> dict:
+def edit_profile(hcp, record: dict, first: str, last: str, apartment: str | None = None,
+                 actor: str = "system") -> dict:
     first, last = first.strip(), last.strip()
     if not first or not last or len(first) > 64 or len(last) > 64:
         raise FlowError("Nome e sobrenome são obrigatórios (até 64 caracteres).")
     apartment = str(record.get("apartment", "") if apartment is None else apartment).strip()
     if len(apartment) > 128:
         raise FlowError("Apartamento/Remark aceita até 128 caracteres.")
-    # Person update is independent of any appointment.
-    hcp.update_person(record["visitor_id"], first, last, apartment)
-    return {**record, "first_name": first, "last_name": last, "apartment": apartment}
+    # Person update is independent of any appointment. Journal before the remote write;
+    # after a timeout, the operator must reconcile rather than blindly replay the POST.
+    op_id = uuid.uuid4().hex
+    requested = {"first_name": first, "last_name": last, "apartment": apartment}
+    operation_create(op_id, "edit_profile", "profile_update_inflight", actor,
+                     requested, previous=record, visitor_id=record["visitor_id"],
+                     appointment_id=record.get("appointment_id", ""))
+    try:
+        hcp.update_person(record["visitor_id"], first, last, apartment)
+    except Exception as exc:
+        operation_update(op_id, "uncertain", error=str(exc))
+        raise FlowError("A edição foi enviada, mas não foi confirmada. Consulte Visitor Information antes de tentar novamente.") from exc
+    operation_update(op_id, "profile_remote_confirmed")
+    updated = {**record, "first_name": first, "last_name": last, "apartment": apartment}
+    try:
+        save_record(updated, actor, int(record["id"]))
+    except Exception as exc:
+        operation_update(op_id, "recovery_required", error=f"local_persist_failed: {exc}")
+        raise FlowError("Visitor Information foi confirmado no HikCentral, mas o histórico local não foi atualizado.") from exc
+    operation_update(op_id, "confirmed")
+    return updated
 
 
 def replace_reservation(hcp, record: dict, new_entry: str, new_exit: str,

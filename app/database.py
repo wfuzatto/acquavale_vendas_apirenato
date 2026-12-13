@@ -63,6 +63,12 @@ def init_db(path: Path | None = None) -> None:
           updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_operations_stage ON operations(stage, updated_at);
+        CREATE TABLE IF NOT EXISTS rate_limits (
+          scope TEXT NOT NULL, identity_hash TEXT NOT NULL,
+          window_start INTEGER NOT NULL, hits INTEGER NOT NULL,
+          PRIMARY KEY(scope, identity_hash)
+        );
+        CREATE INDEX IF NOT EXISTS ix_rate_limits_window ON rate_limits(window_start);
         CREATE TABLE IF NOT EXISTS audit_log (
           id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL,
           entity_id TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL,

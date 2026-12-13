@@ -35,6 +35,7 @@ def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-TROCA"
     assert hcp.visitor_details(record["visitor_id"])["remark"] == "QA-101-TROCA"
     assert edited["first_name"] == "QA-TROCA"
+    record = get_record(record["id"])
 
     replaced = replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", actor)
     assert replaced["visitor_id"] == record["visitor_id"]
@@ -55,12 +56,39 @@ def test_full_lifecycle_create_edit_replace_cancel_and_search(db_path):
     assert after["status"] == "cancelled"
     assert record["visitor_id"] in hcp.profiles
 
+    # Profile editing remains available after cancelling its only appointment.
+    edited_without_reservation = edit_profile(hcp, after, "QA-Sem", "Reserva", "QA-101-final")
+    assert edited_without_reservation["status"] == "cancelled"
+    assert edited_without_reservation["appointment_id"] not in hcp.bookings
+    assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-Sem"
+    assert get_record(record["id"])["apartment"] == "QA-101-final"
+    with connect() as db:
+        operation = db.execute("SELECT stage FROM operations WHERE action='edit_profile' ORDER BY created_at DESC LIMIT 1").fetchone()
+    assert operation["stage"] == "confirmed"
+
 
 def test_registration_requires_credential_and_valid_period():
     with pytest.raises(FlowError, match="pulseira ou uma foto"):
         validate_registration(form(card_number=""))
     with pytest.raises(FlowError, match="saída não pode"):
         validate_registration(form(exit_date="2026-12-19"))
+
+
+def test_profile_update_timeout_is_journaled_uncertain_without_blind_retry(db_path):
+    hcp = FakeHikCentral()
+    created = create_registration(hcp, validate_registration(form()), "qa")
+    record = get_record(created["record_id"])
+    hcp.profile_update_mode = "response_lost"
+
+    with pytest.raises(FlowError, match="não foi confirmada"):
+        edit_profile(hcp, record, "QA-Novo", "Visitante", "QA-101", "qa")
+
+    assert hcp.calls.count("update_person") == 1
+    assert hcp.visitor_details(record["visitor_id"])["visitorGivenName"] == "QA-Novo"
+    assert get_record(record["id"])["first_name"] == "QA"
+    with connect() as db:
+        operation = db.execute("SELECT stage FROM operations WHERE action='edit_profile' ORDER BY created_at DESC LIMIT 1").fetchone()
+    assert operation["stage"] == "uncertain"
 
 
 def test_configured_daily_access_window_is_used_for_both_dates():

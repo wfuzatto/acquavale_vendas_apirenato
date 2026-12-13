@@ -4,6 +4,32 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
+
+from . import config
+from .database import transaction
+
+
+class RateLimitExceeded(RuntimeError):
+    pass
+
+
+def enforce_rate_limit(scope: str, identity: str, limit: int, window_seconds: int = 60) -> None:
+    if not scope or not identity or limit < 1 or window_seconds < 1:
+        raise ValueError("Parâmetros inválidos para controle de frequência.")
+    digest = hmac.new(config.session_secret().encode(),
+                      f"{scope}:{identity}".encode(), hashlib.sha256).hexdigest()
+    window = int(time.time()) // window_seconds
+    with transaction() as db:
+        row = db.execute("SELECT window_start,hits FROM rate_limits WHERE scope=? AND identity_hash=?",
+                         (scope, digest)).fetchone()
+        if row and row["window_start"] == window and row["hits"] >= limit:
+            raise RateLimitExceeded("Muitas tentativas em pouco tempo. Aguarde um minuto e tente novamente.")
+        hits = row["hits"] + 1 if row and row["window_start"] == window else 1
+        db.execute("INSERT INTO rate_limits(scope,identity_hash,window_start,hits) VALUES(?,?,?,?) "
+                   "ON CONFLICT(scope,identity_hash) DO UPDATE SET window_start=excluded.window_start,hits=excluded.hits",
+                   (scope, digest, window, hits))
+        db.execute("DELETE FROM rate_limits WHERE window_start < ?", (window - max(1, 86400 // window_seconds),))
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:

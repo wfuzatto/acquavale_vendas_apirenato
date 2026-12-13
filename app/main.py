@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import secrets
 from contextlib import asynccontextmanager
 from datetime import date
 
@@ -17,20 +16,9 @@ from .flows import (FlowError, apply_validity_times, cancel_reservation, create_
                     edit_profile, replace_reservation, validate_registration)
 from .hikcentral_client import HikCentralClient
 from .renato_client import RenatoClient
-from .security import csrf_token, hash_password, require_csrf, verify_password
+from .security import (RateLimitExceeded, csrf_token, enforce_rate_limit, hash_password,
+                       require_csrf, verify_password)
 from .settings_store import get_values, set_values
-
-
-def session_secret():
-    if config.SESSION_SECRET:
-        if len(config.SESSION_SECRET) < 32:
-            raise RuntimeError("APP_SECRET precisa ter pelo menos 32 caracteres.")
-        return config.SESSION_SECRET
-    config.ensure_directories()
-    path = config.DATA_DIR / "session.key"
-    if not path.exists():
-        path.write_text(secrets.token_urlsafe(48), encoding="ascii")
-    return path.read_text(encoding="ascii").strip()
 
 
 @asynccontextmanager
@@ -45,7 +33,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Cadastro Catraca APIRenato", version="0.1.0", lifespan=lifespan)
-app.add_middleware(SessionMiddleware, secret_key=session_secret(), session_cookie="apirenato_session",
+app.add_middleware(SessionMiddleware, secret_key=config.session_secret(), session_cookie="apirenato_session",
                    https_only=config.SECURE_COOKIES, same_site="lax", max_age=28800)
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=config.TEMPLATES_DIR)
@@ -84,6 +72,10 @@ def renato():
 
 def flash(request: Request, kind: str, message: str):
     request.session[kind] = message
+
+
+def client_identity(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 @app.exception_handler(PermissionError)
@@ -141,6 +133,10 @@ def login_page(request: Request):
 def login(request: Request, username: str = Form(...), password: str = Form(...), csrf: str = Form(...)):
     try:
         require_csrf(request, csrf)
+        enforce_rate_limit("login", client_identity(request), 12)
+    except RateLimitExceeded as exc:
+        flash(request, "error", str(exc))
+        return RedirectResponse("/login", status_code=303)
     except ValueError as exc:
         flash(request, "error", str(exc))
         return RedirectResponse("/login", status_code=303)
@@ -205,6 +201,7 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
 def sync_hikcentral(request: Request, user=Depends(current_user), csrf: str = Form(...)):
     try:
         require_csrf(request, csrf)
+        enforce_rate_limit("sync_hikcentral", user["username"], 10)
         client = hcp()
         groups, levels = client.visitor_groups(), client.access_levels()
         with transaction() as db:
@@ -229,6 +226,7 @@ def test_renato(request: Request, user=Depends(current_user), csrf: str = Form(.
                 reservation_code: str = Form(...)):
     try:
         require_csrf(request, csrf)
+        enforce_rate_limit("test_renato", user["username"], 10)
         result = renato().lookup_code(reservation_code)
         audit(user["username"], "test_renato", outcome="confirmed")
         flash(request, "message", f"API Renato OK · {result['guest_name'] or 'hóspede'} · "
@@ -244,9 +242,12 @@ def reservation_lookup(request: Request, user=Depends(current_user), csrf: str =
                        reservation_code: str = Form(...)):
     try:
         require_csrf(request, csrf)
+        enforce_rate_limit("reservation_lookup", user["username"], 30)
         result = renato().lookup_code(reservation_code)
         audit(user["username"], "lookup_reservation", outcome="confirmed")
         return JSONResponse(result)
+    except RateLimitExceeded as exc:
+        return JSONResponse({"error": str(exc)}, status_code=429)
     except Exception as exc:
         audit(user["username"], "lookup_reservation", outcome="failed")
         return JSONResponse({"error": str(exc)[:250]}, status_code=400)
