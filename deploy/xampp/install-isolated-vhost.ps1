@@ -23,6 +23,20 @@ function Write-Utf8NoBom([string] $Path, [string] $Content) {
     [System.IO.File]::WriteAllText($Path, $Content, $encoding)
 }
 
+function Invoke-NativeCapture([string] $FilePath, [string[]] $ArgumentList) {
+    # Windows PowerShell 5.1 can promote native stderr records to terminating
+    # errors when ErrorActionPreference is Stop, even when the command exits 0.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& $FilePath @ArgumentList 2>&1 | ForEach-Object { $_.ToString() })
+        $exitCode = $LASTEXITCODE
+        return [pscustomobject]@{ ExitCode = $exitCode; Output = ($lines -join "`r`n") }
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
 function Assert-CertificateMatchesServerName([string] $Path, [string] $Name) {
     $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Path)
     $now = [DateTime]::UtcNow
@@ -87,11 +101,11 @@ function Assert-CertificateMatchesServerName([string] $Path, [string] $Name) {
     if (-not (Test-Path -LiteralPath $openssl -PathType Leaf)) {
         throw "O OpenSSL do XAMPP não foi encontrado para validar o par certificado/chave: $openssl"
     }
-    $certificatePublicKey = (& $openssl x509 -in $Path -pubkey -noout 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Não foi possível ler o certificado com OpenSSL: $certificatePublicKey" }
-    $privateKeyPublicKey = (& $openssl pkey -in $CertificateKeyFile -pubout 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Não foi possível ler a chave privada com OpenSSL: $privateKeyPublicKey" }
-    if ($certificatePublicKey -cne $privateKeyPublicKey) {
+    $certificatePublicKey = Invoke-NativeCapture -FilePath $openssl -ArgumentList @('x509', '-in', $Path, '-pubkey', '-noout')
+    if ($certificatePublicKey.ExitCode -ne 0) { throw "Não foi possível ler o certificado com OpenSSL: $($certificatePublicKey.Output)" }
+    $privateKeyPublicKey = Invoke-NativeCapture -FilePath $openssl -ArgumentList @('pkey', '-in', $CertificateKeyFile, '-pubout')
+    if ($privateKeyPublicKey.ExitCode -ne 0) { throw "Não foi possível ler a chave privada com OpenSSL: $($privateKeyPublicKey.Output)" }
+    if ($certificatePublicKey.Output.Trim() -cne $privateKeyPublicKey.Output.Trim()) {
         throw 'O certificado não corresponde à chave privada informada.'
     }
 }
@@ -114,8 +128,14 @@ foreach ($path in @($httpd, $mainConfig, $template, $CertificateFile, $Certifica
 }
 Assert-CertificateMatchesServerName -Path $CertificateFile -Name $ServerName
 
-$modules = (& $httpd -M 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "Não foi possível consultar os módulos do Apache: $modules" }
+$currentSyntax = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-t')
+if ($currentSyntax.ExitCode -ne 0 -or $currentSyntax.Output -notmatch 'Syntax OK') {
+    throw "A configuração Apache existente não passou em httpd.exe -t: $($currentSyntax.Output)"
+}
+
+$moduleCheck = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-M')
+if ($moduleCheck.ExitCode -ne 0) { throw "Não foi possível consultar os módulos do Apache: $($moduleCheck.Output)" }
+$modules = $moduleCheck.Output
 foreach ($module in @('proxy_module', 'proxy_http_module', 'headers_module', 'ssl_module')) {
     if ($modules -notmatch "(?m)^\s*$([regex]::Escape($module))\s") {
         throw "O módulo $module não está carregado no Apache XAMPP."
@@ -177,9 +197,9 @@ try {
     Write-Utf8NoBom -Path $includeFile -Content $vhost
     $includeCreated = $true
     Write-Utf8NoBom -Path $mainConfig -Content $newMainConfig
-    $syntax = (& $httpd -t 2>&1 | Out-String)
-    if ($LASTEXITCODE -ne 0 -or $syntax -notmatch 'Syntax OK') {
-        throw "A configuração Apache não passou em httpd.exe -t: $syntax"
+    $syntax = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-t')
+    if ($syntax.ExitCode -ne 0 -or $syntax.Output -notmatch 'Syntax OK') {
+        throw "A configuração Apache não passou em httpd.exe -t: $($syntax.Output)"
     }
     Restart-Service -Name $serviceName -Force
     (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
@@ -197,10 +217,12 @@ catch {
         Copy-Item -LiteralPath $includeFile -Destination $includeBackup -Force
         Remove-Item -LiteralPath $includeFile -Force
     }
-    $restoreCheck = (& $httpd -t 2>&1 | Out-String)
-    if ($LASTEXITCODE -eq 0) {
+    $restoreCheck = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-t')
+    if ($restoreCheck.ExitCode -eq 0) {
         Restart-Service -Name $serviceName -Force
         (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+    } else {
+        Write-Warning "A configuração foi restaurada, mas a validação de rollback falhou: $($restoreCheck.Output)"
     }
     throw "Falha; a configuração anterior foi restaurada. Backup: $backupDir. Detalhe: $($_.Exception.Message)"
 }
