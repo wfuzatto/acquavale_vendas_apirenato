@@ -73,5 +73,5 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Pesquisa por apartamento/UH requer endpoint ou base autorizada que ofereça o filtro.
 - A consulta disponível nesta versão é pelo código completo da reserva; ela não procura reservas a partir do número do apartamento.
 - Check-in automático e leitor ACR122U local ainda não estão integrados à interface web inicial.
-- A regra de validade durante a data do checkout precisa ser definida antes de liberar essa regra para operação.
+- A validade cobre também a data do checkout, até o horário final configurado (padrão 23:59:59); essa regra ainda precisa ser conferida no HikCentral real.
 - Homologação real exige acesso do servidor ao HikCentral e credenciais configuradas; testes automatizados usam respostas sintéticas.
