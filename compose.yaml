@@ -4,6 +4,10 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      APP_SECRET: ${APP_SECRET:?Defina APP_SECRET no arquivo .env}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Defina APP_ENCRYPTION_KEY no arquivo .env}
+      APP_ADMIN_USER: ${APP_ADMIN_USER:-admin}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_DATA_DIR: /app/data
       APP_DB_PATH: /app/data/catraca.sqlite3
       APP_SECURE_COOKIES: "true"
@@ -17,11 +21,12 @@ services:
     restart: unless-stopped
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?Defina APP_DOMAIN no arquivo .env}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
     depends_on:
       - web
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${HTTP_BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

@@ -1,3 +1,11 @@
+{
+    auto_https disable_redirects
+}
+
+http://{$APP_DOMAIN} {
+    redir https://{$APP_DOMAIN}:{$HTTPS_PORT}{uri} permanent
+}
+
 {$APP_DOMAIN} {
     tls internal
     encode zstd gzip
