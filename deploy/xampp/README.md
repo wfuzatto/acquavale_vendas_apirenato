@@ -49,7 +49,13 @@ O exemplo [apirenato-isolated-port.conf.example](apirenato-isolated-port.conf.ex
 4. Restrinja a porta 8443 ao segmento de rede dos operadores no Firewall do Windows. Configure o FastAPI para iniciar em `127.0.0.1:8080` pelo Agendador de Tarefas e teste `/health` e `https://<servidor>:8443/`.
 5. Instale o certificado raiz confiável nas estações se o certificado for autoassinado. Confira também, após a reinicialização, que os sites antigos continuam acessíveis.
 
-Para automatizar as etapas de Apache e firewall, execute `install-isolated-vhost.ps1` como Administrador. Primeiro rode sem `-Apply` para conferir o plano; ele não grava arquivos nesse modo. O instalador valida validade e SAN do certificado contra o nome/IP, e confere se a chave privada corresponde ao certificado. Depois de iniciar o FastAPI e confirmar `/health`, rode com `-Apply -AllowLocalNetwork`; o script pede a palavra `APLICAR`, cria backup, verifica `httpd.exe -t` antes do restart e reverte os arquivos se a validação ou reinicialização falhar. A regra opcional limita acesso aos perfis Domain/Private e `LocalSubnet`. O script não instala Python nem cria a tarefa do FastAPI; essas etapas continuam no guia acima.
+Para automatizar as etapas de Apache e firewall, execute `install-isolated-vhost.ps1` como Administrador. Primeiro rode sem `-Apply` para conferir o plano; ele não grava arquivos nesse modo. O instalador valida validade e SAN do certificado contra o nome/IP, confere se a chave privada corresponde ao certificado e exige os módulos de proxy, SSL, headers e rewrite. Depois de iniciar o FastAPI e confirmar `/health`, rode com `-Apply -AllowLocalNetwork`; o script pede a palavra `APLICAR`, cria backup, verifica `httpd.exe -t` antes do restart e reverte os arquivos se a validação ou reinicialização falhar. A regra de firewall usa o perfil de rede ativo e restringe a origem a `LocalSubnet`. A rota `/login` é enviada explicitamente ao APIRenato, isolando-a do proxy global do PMS já hospedado no XAMPP. O script não instala Python nem cria a tarefa do FastAPI; essas etapas continuam no guia acima.
+
+Para atualizar um VirtualHost APIRenato já instalado, use os mesmos parâmetros com `-Update`. A prévia informa que `httpd.conf` será preservado; ao aplicar, o instalador salva backup do VirtualHost anterior, valida a nova configuração e reinicia o Apache. Por exemplo:
+
+```powershell
+.\install-isolated-vhost.ps1 -ServerName 192.168.51.94 -CertificateFile C:\xampp\apache\conf\ssl.crt\vale_bench_cert.crt -CertificateKeyFile C:\xampp\apache\conf\ssl.key\vale_bench_key.pem -Port 8443 -AllowLocalNetwork -Update -Apply
+```
 
 Para reverter, remova o `Include` e a linha `Listen 8443` da configuração incluída, valide com `httpd.exe -t` e reinicie o Apache. A aplicação e seus dados ficam fora de `htdocs`.
 

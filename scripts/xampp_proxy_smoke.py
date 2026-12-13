@@ -43,6 +43,21 @@ class CsrfParser(HTMLParser):
             self.token = values.get("value") or ""
 
 
+class LegacyLoginCollisionHandler(BaseHTTPRequestHandler):
+    """Simulate the existing XAMPP global /login route to the legacy PMS."""
+    def log_message(self, _format: str, *_args) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        body = b"legacy PMS login"
+        self.send_response(200)
+        self.send_header("Set-Cookie", "PHPSESSID=legacy-session; Path=/")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 def csrf_from(page: bytes | str) -> str:
     parser = CsrfParser()
     parser.feed(page.decode("utf-8") if isinstance(page, bytes) else page)
@@ -247,7 +262,8 @@ def post_form(opener, url: str, fields: dict[str, str], files=None):
 
 
 def apache_config(root: Path, port: int, backend_port: int, temp: Path,
-                  cert_path: Path, key_path: Path, vhost_template: Path) -> str:
+                  cert_path: Path, key_path: Path, vhost_template: Path,
+                  legacy_login_port: int) -> str:
     quote = lambda path: str(path).replace("\\", "/")
     modules = root / "modules"
     vhost = vhost_template.read_text(encoding="utf-8")
@@ -268,12 +284,16 @@ LoadModule authz_core_module "{quote(modules / 'mod_authz_core.so')}"
 LoadModule authz_host_module "{quote(modules / 'mod_authz_host.so')}"
 LoadModule log_config_module "{quote(modules / 'mod_log_config.so')}"
 LoadModule headers_module "{quote(modules / 'mod_headers.so')}"
+LoadModule rewrite_module "{quote(modules / 'mod_rewrite.so')}"
 LoadModule proxy_module "{quote(modules / 'mod_proxy.so')}"
 LoadModule proxy_http_module "{quote(modules / 'mod_proxy_http.so')}"
 LoadModule socache_shmcb_module "{quote(modules / 'mod_socache_shmcb.so')}"
 LoadModule ssl_module "{quote(modules / 'mod_ssl.so')}"
 LogFormat "%h %l %u %t \\"%r\\" %>s %b" common
 CustomLog "{quote(temp / 'apache-access.log')}" common
+ProxyPass /login http://127.0.0.1:{legacy_login_port}/login
+ProxyPassReverse /login http://127.0.0.1:{legacy_login_port}/login
+ProxyPassMatch "^/login(/.*)?$" "http://127.0.0.1:{legacy_login_port}/$1"
 {vhost}
 '''
 
@@ -289,6 +309,7 @@ def main() -> int:
     repo = Path(__file__).resolve().parents[1]
     apache_root = executable.parent.parent
     backend_port, proxy_port = free_port(), free_port()
+    legacy_login_port = free_port()
     python_env = os.environ.copy()
     with tempfile.TemporaryDirectory(prefix="apirenato-xampp-qa-") as temp_name:
         temp = Path(temp_name)
@@ -309,7 +330,8 @@ def main() -> int:
         app_url = f"https://127.0.0.1:{proxy_port}"
         conf.write_text(apache_config(apache_root, proxy_port, backend_port, temp,
                                       cert_path, key_path,
-                                      repo / "deploy" / "xampp" / "apirenato-isolated-port.conf.example"),
+                                      repo / "deploy" / "xampp" / "apirenato-isolated-port.conf.example",
+                                      legacy_login_port),
                         encoding="utf-8")
         with (temp / "uvicorn.log").open("wb") as uvicorn_log, (temp / "apache-console.log").open("wb") as apache_log:
             backend = subprocess.Popen(
@@ -321,6 +343,9 @@ def main() -> int:
             proxy: subprocess.Popen | None = None
             mock: ThreadingHTTPServer | None = None
             mock_thread: threading.Thread | None = None
+            legacy_login = ThreadingHTTPServer(("127.0.0.1", legacy_login_port), LegacyLoginCollisionHandler)
+            legacy_login_thread = threading.Thread(target=legacy_login.serve_forever, daemon=True)
+            legacy_login_thread.start()
             try:
                 mock, mock_thread = start_mock_hikcentral(cert_path, key_path)
                 hik_url = f"https://127.0.0.1:{mock.server_port}"
@@ -346,6 +371,14 @@ def main() -> int:
                     set_cookie = response.headers.get("Set-Cookie", "")
                 if "secure" not in set_cookie.casefold():
                     raise RuntimeError("O cookie da sessão não veio marcado como Secure via HTTPS.")
+                with opener.open(f"https://127.0.0.1:{proxy_port}/login", timeout=3) as response:
+                    login_page = response.read().decode("utf-8")
+                    login_cookie = response.headers.get("Set-Cookie", "")
+                if "PHPSESSID" in login_cookie or "name=\"username\"" not in login_page:
+                    cookie_name = login_cookie.split("=", 1)[0] if login_cookie else "(nenhum)"
+                    has_username = 'name="username"' in login_page
+                    raise RuntimeError("/login não chegou corretamente ao APIRenato: "
+                                       f"cookie={cookie_name}, formulário_username={has_username}.")
                 setup_form = urllib.parse.urlencode({
                     "csrf": csrf_from(setup_page), "username": "qa-admin",
                     "password": "temporary-qa-password-123",
@@ -519,6 +552,9 @@ def main() -> int:
                     mock.server_close()
                 if mock_thread is not None:
                     mock_thread.join(timeout=5)
+                legacy_login.shutdown()
+                legacy_login.server_close()
+                legacy_login_thread.join(timeout=5)
     print("XAMPP HTTPS E2E: setup/login/logout, settings, HMAC-verified mock HikCentral, registration, profile/card/face edit, reservation replacement, date/apartment search, cancellation with Visitor Information retained, and Secure cookie passed; temporary data removed.")
     return 0
 

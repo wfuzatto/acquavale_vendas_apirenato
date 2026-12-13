@@ -11,6 +11,10 @@ Listen 8443
     ProxyRequests Off
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
+    # Keep shared XAMPP routes (notably /login to the legacy PMS) out of this vhost.
+    ProxyPassInherit Off
+    RewriteEngine On
+    RewriteRule ^/login$ http://127.0.0.1:8080/login [P,L]
     ProxyPass / http://127.0.0.1:8080/ retry=0 connectiontimeout=5 timeout=40
     ProxyPassReverse / http://127.0.0.1:8080/
 

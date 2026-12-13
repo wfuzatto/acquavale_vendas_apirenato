@@ -5,7 +5,8 @@
     [Parameter(Mandatory = $true)] [string] $CertificateKeyFile,
     [ValidateRange(1024, 65535)] [int] $Port = 8443,
     [switch] $Apply,
-    [switch] $AllowLocalNetwork
+    [switch] $AllowLocalNetwork,
+    [switch] $Update
 )
 
 $ErrorActionPreference = 'Stop'
@@ -136,7 +137,7 @@ if ($currentSyntax.ExitCode -ne 0 -or $currentSyntax.Output -notmatch 'Syntax OK
 $moduleCheck = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-M')
 if ($moduleCheck.ExitCode -ne 0) { throw "Não foi possível consultar os módulos do Apache: $($moduleCheck.Output)" }
 $modules = $moduleCheck.Output
-foreach ($module in @('proxy_module', 'proxy_http_module', 'headers_module', 'ssl_module')) {
+foreach ($module in @('proxy_module', 'proxy_http_module', 'headers_module', 'ssl_module', 'rewrite_module')) {
     if ($modules -notmatch "(?m)^\s*$([regex]::Escape($module))\s") {
         throw "O módulo $module não está carregado no Apache XAMPP."
     }
@@ -151,26 +152,49 @@ $vhost = $vhost.Replace('C:/caminho/certificado.crt', $certPath)
 $vhost = $vhost.Replace('C:/caminho/chave-privada.key', $keyPath)
 $includeText = (Get-Content -LiteralPath $mainConfig -Raw -Encoding Default)
 $includePattern = '(?im)^\s*Include\s+"?' + [regex]::Escape($includeName) + '"?\s*$'
-if ($includeText -match $includePattern) {
-    throw "$includeName já está incluído no httpd.conf. Remova-o antes de reinstalar."
-}
-if (Test-Path -LiteralPath $includeFile) {
-    throw "$includeFile já existe; confira manualmente para preservar alterações existentes."
+$includeIsConfigured = $includeText -match $includePattern
+$includeAlreadyExists = Test-Path -LiteralPath $includeFile
+if ($Update) {
+    if (-not $includeIsConfigured -or -not $includeAlreadyExists) {
+        throw 'Para atualizar, o include APIRenato precisa existir no httpd.conf e o arquivo httpd-apirenato.conf precisa estar presente.'
+    }
+} else {
+    if ($includeIsConfigured) {
+        throw "$includeName já está incluído no httpd.conf. Use -Update para atualizar o VirtualHost."
+    }
+    if ($includeAlreadyExists) {
+        throw "$includeFile já existe; confira manualmente ou use -Update para atualizar a configuração."
+    }
 }
 
 $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
-if ($listener) { throw "A porta $Port já está em uso; nenhuma configuração foi alterada." }
+if ($listener -and -not $Update) { throw "A porta $Port já está em uso; nenhuma configuração foi alterada." }
 $service = Get-Service -Name $serviceName -ErrorAction Stop
 if ($service.Status -ne 'Running') { throw "O serviço $serviceName não está em execução." }
 
-$newMainConfig = $includeText.TrimEnd() + "`r`n`r`nInclude $includeName`r`n"
+$firewallProfiles = @()
+if ($AllowLocalNetwork) {
+    $firewallProfiles = @(Get-NetConnectionProfile | ForEach-Object {
+        switch ($_.NetworkCategory.ToString()) {
+            'DomainAuthenticated' { 'Domain' }
+            'Private' { 'Private' }
+            'Public' { 'Public' }
+        }
+    } | Sort-Object -Unique)
+    if ($firewallProfiles.Count -eq 0) {
+        throw 'Não foi possível determinar o perfil de rede ativo; nenhuma alteração foi feita.'
+    }
+}
+
+$newMainConfig = if ($Update) { $includeText } else { $includeText.TrimEnd() + "`r`n`r`nInclude $includeName`r`n" }
 Write-Host "Plano de instalação APIRenato:"
 Write-Host "  URL HTTPS: https://$ServerName`:$Port/"
 Write-Host "  Configuração nova: $includeFile"
 Write-Host "  Configuração principal: $mainConfig"
 Write-Host '  Os sites existentes em 80/443 e o DocumentRoot não serão substituídos.'
-if ($AllowLocalNetwork) { Write-Host '  Regra de firewall: somente perfil Domain/Private e endereço LocalSubnet.' }
+if ($AllowLocalNetwork) { Write-Host "  Regra de firewall: perfil ativo $($firewallProfiles -join ', ') e endereço LocalSubnet." }
 else { Write-Host '  Firewall: nenhuma regra será criada; inclua -AllowLocalNetwork para permitir estações da LAN.' }
+if ($Update) { Write-Host '  Modo atualização: somente o VirtualHost APIRenato será substituído; httpd.conf será preservado.' }
 
 if (-not $Apply) {
     Write-Host 'Prévia concluída. Para aplicar, repita o comando com -Apply (e, se necessário, -AllowLocalNetwork).'
@@ -193,19 +217,35 @@ $mainBackup = Join-Path $backupDir 'httpd.conf'
 Copy-Item -LiteralPath $mainConfig -Destination $mainBackup
 $includeBackup = Join-Path $backupDir 'httpd-apirenato.conf'
 $includeCreated = $false
+$includeUpdated = $false
+$firewallCreated = $false
+$oldFirewallProfiles = @()
 try {
+    if ($Update) {
+        Copy-Item -LiteralPath $includeFile -Destination $includeBackup
+        $includeUpdated = $true
+    }
     Write-Utf8NoBom -Path $includeFile -Content $vhost
-    $includeCreated = $true
-    Write-Utf8NoBom -Path $mainConfig -Content $newMainConfig
+    if (-not $Update) {
+        $includeCreated = $true
+        Write-Utf8NoBom -Path $mainConfig -Content $newMainConfig
+    }
     $syntax = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-t')
     if ($syntax.ExitCode -ne 0 -or $syntax.Output -notmatch 'Syntax OK') {
         throw "A configuração Apache não passou em httpd.exe -t: $($syntax.Output)"
     }
     Restart-Service -Name $serviceName -Force
     (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-    if ($AllowLocalNetwork -and -not (Get-NetFirewallRule -DisplayName $firewallRule -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName $firewallRule -Direction Inbound -Action Allow `
-            -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet -Profile Domain,Private | Out-Null
+    if ($AllowLocalNetwork) {
+        $existingFirewallRule = Get-NetFirewallRule -DisplayName $firewallRule -ErrorAction SilentlyContinue
+        if ($existingFirewallRule) {
+            $oldFirewallProfiles = @($existingFirewallRule.Profile)
+            Set-NetFirewallRule -InputObject $existingFirewallRule -Profile $firewallProfiles | Out-Null
+        } else {
+            New-NetFirewallRule -DisplayName $firewallRule -Direction Inbound -Action Allow `
+                -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet -Profile $firewallProfiles | Out-Null
+            $firewallCreated = $true
+        }
     }
     Write-Host "APIRenato configurado em https://$ServerName`:$Port/"
     Write-Host "Backup das configurações: $backupDir"
@@ -213,9 +253,16 @@ try {
 }
 catch {
     if (Test-Path -LiteralPath $mainBackup) { Copy-Item -LiteralPath $mainBackup -Destination $mainConfig -Force }
-    if ($includeCreated -and (Test-Path -LiteralPath $includeFile)) {
+    if ($includeUpdated -and (Test-Path -LiteralPath $includeBackup)) {
+        Copy-Item -LiteralPath $includeBackup -Destination $includeFile -Force
+    } elseif ($includeCreated -and (Test-Path -LiteralPath $includeFile)) {
         Copy-Item -LiteralPath $includeFile -Destination $includeBackup -Force
         Remove-Item -LiteralPath $includeFile -Force
+    }
+    if ($firewallCreated) {
+        Remove-NetFirewallRule -DisplayName $firewallRule -ErrorAction SilentlyContinue
+    } elseif ($oldFirewallProfiles.Count -gt 0) {
+        Set-NetFirewallRule -DisplayName $firewallRule -Profile $oldFirewallProfiles -ErrorAction SilentlyContinue | Out-Null
     }
     $restoreCheck = Invoke-NativeCapture -FilePath $httpd -ArgumentList @('-t')
     if ($restoreCheck.ExitCode -eq 0) {
