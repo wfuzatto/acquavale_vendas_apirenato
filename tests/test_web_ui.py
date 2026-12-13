@@ -1,5 +1,6 @@
 import re
 import json
+import base64
 
 from fastapi.testclient import TestClient
 
@@ -107,3 +108,28 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         assert get_record(1)["status"] == "cancelled"
         assert record["appointment_id"] not in hcp.bookings
         assert record["visitor_id"] in hcp.profiles
+
+
+def test_web_registration_accepts_facial_photo_without_card(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    hcp = FakeHikCentral()
+    monkeypatch.setattr(main, "hcp", lambda: hcp)
+    face = b"\xff\xd8\xff" + b"synthetic-face-jpeg"
+    with TestClient(app) as client:
+        setup = client.get("/setup")
+        client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa-face",
+                                    "password": "test-password-123"})
+        from app.settings_store import set_values
+        set_values({"group:group-1": "Hospedes Vale",
+                    "level:level-1": json.dumps({"id": "level-1", "name": "VISITANTE_VALE"})})
+        register = client.get("/register")
+        response = client.post("/register", data={
+            "csrf": csrf_from(register), "first_name": "QA", "last_name": "Facial",
+            "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
+            "apartment": "QA-FACE", "entry_date": "2026-12-20", "exit_date": "2026-12-21",
+            "card_number": ""}, files={"photo": ("face.jpg", face, "image/jpeg")}, follow_redirects=False)
+
+        assert response.status_code == 303
+        record = get_record(1)
+        stored = hcp.visitor_details(record["visitor_id"])
+        assert base64.b64decode(stored["faces"][0]["faceData"]) == face
