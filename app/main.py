@@ -372,8 +372,7 @@ def edit_profile_route(request: Request, record_id: int, user=Depends(current_us
         record = get_record(record_id)
         if not record:
             raise FlowError("Registro local não encontrado.")
-        updated = edit_profile(hcp(), record, first_name, last_name, apartment)
-        save_record(updated, user["username"], record_id)
+        edit_profile(hcp(), record, first_name, last_name, apartment, user["username"])
         audit(user["username"], "edit_visitor_information", str(record_id), "confirmed")
         flash(request, "message", "Visitor Information atualizado e confirmado.")
     except Exception as exc:
