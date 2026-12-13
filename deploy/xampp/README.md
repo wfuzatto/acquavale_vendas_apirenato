@@ -43,11 +43,12 @@ Para repetir um smoke test isolado sem editar ou reiniciar o XAMPP ativo, execut
 .\.venv\Scripts\python.exe scripts\xampp_proxy_smoke.py --httpd C:\xampp\apache\bin\httpd.exe
 ```
 
-O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário e percorre o setup inicial, a sessão autenticada, a tela e o salvamento das configurações. Confere `/health`, o cookie `Secure`, a ausência de segredos no HTML e o armazenamento criptografado das credenciais; encerra ambos os processos e remove os dados temporários.
+O teste abre FastAPI e um Apache temporário em portas livres, usa um certificado de QA temporário e percorre setup, sessão autenticada, logout, bloqueio da sessão encerrada, novo login e acesso às configurações. Confere `/health`, o cookie `Secure`, a ausência de segredos no HTML e o armazenamento criptografado das credenciais; encerra ambos os processos e remove os dados temporários.
 
 ## Backup e atualização
 
 Agende `python -m app.backup` diariamente usando o mesmo ambiente e `APP_DATA_DIR`. Copie os backups para armazenamento separado. Atualizações do código devem preservar `.env` e a pasta de dados; pare a tarefa Python, atualize o checkout, instale dependências e reinicie a tarefa. Valide `/health` antes de liberar o acesso.
 
 Este guia prepara o modo de implantação, mas não configura o XAMPP desta máquina nem substitui a homologação na rede real do HikCentral.
+
 

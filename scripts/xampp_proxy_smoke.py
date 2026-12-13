@@ -36,9 +36,9 @@ class CsrfParser(HTMLParser):
             self.token = values.get("value") or ""
 
 
-def csrf_from(page: bytes) -> str:
+def csrf_from(page: bytes | str) -> str:
     parser = CsrfParser()
-    parser.feed(page.decode("utf-8"))
+    parser.feed(page.decode("utf-8") if isinstance(page, bytes) else page)
     if not parser.token:
         raise RuntimeError("A página não forneceu o token CSRF.")
     return parser.token
@@ -201,6 +201,31 @@ def main() -> int:
                     raise RuntimeError("A tela não confirmou o salvamento das configurações.")
                 if "temporary-qa-secret" in saved_page or "temporary-renato-secret" in saved_page:
                     raise RuntimeError("Uma credencial de configuração apareceu no HTML.")
+                logout_form = urllib.parse.urlencode({"csrf": csrf_from(saved_page)}).encode()
+                with opener.open(urllib.request.Request(
+                        f"https://127.0.0.1:{proxy_port}/logout", data=logout_form), timeout=3) as response:
+                    login_page = response.read()
+                    if not response.geturl().endswith("/login"):
+                        raise RuntimeError("O logout não redirecionou para a tela de login.")
+                with opener.open(f"https://127.0.0.1:{proxy_port}/settings", timeout=3) as response:
+                    denied_page = response.read()
+                    if not response.geturl().endswith("/login"):
+                        raise RuntimeError("Uma sessão encerrada ainda acessou as configurações.")
+                login_form = urllib.parse.urlencode({
+                    "csrf": csrf_from(denied_page), "username": "qa-admin",
+                    "password": "temporary-qa-password-123",
+                }).encode()
+                with opener.open(urllib.request.Request(
+                        f"https://127.0.0.1:{proxy_port}/login", data=login_form), timeout=3) as response:
+                    registration_page = response.read().decode("utf-8")
+                    if response.status != 200 or not response.geturl().endswith("/register"):
+                        raise RuntimeError("O login válido não abriu o formulário de cadastro.")
+                if "Novo cadastro" not in registration_page:
+                    raise RuntimeError("O formulário de cadastro não foi renderizado após login.")
+                with opener.open(f"https://127.0.0.1:{proxy_port}/settings", timeout=3) as response:
+                    relogin_settings = response.read().decode("utf-8")
+                if "HikCentral OpenAPI" not in relogin_settings:
+                    raise RuntimeError("A sessão autenticada não retornou à tela de configurações.")
                 import sqlite3
                 with closing(sqlite3.connect(temp / "qa.sqlite3")) as database:
                     rows = dict(database.execute(
@@ -223,11 +248,12 @@ def main() -> int:
                     except subprocess.TimeoutExpired:
                         backend.kill()
                         backend.wait(timeout=5)
-    print("XAMPP HTTPS Apache to FastAPI: setup, login session, settings save, encrypted credentials and Secure cookie passed; temporary data removed.")
+    print("XAMPP HTTPS Apache to FastAPI: setup, logout/login, settings save, encrypted credentials and Secure cookie passed; temporary data removed.")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 

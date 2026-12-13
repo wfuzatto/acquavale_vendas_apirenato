@@ -29,19 +29,21 @@ python -m venv .venv
 
 No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `APP_SECURE_COOKIES=false`. Para produção, publique atrás de um proxy HTTPS em um host que tenha rota de rede até o HikCentral e defina `APP_SECURE_COOKIES=true`. Não exponha o servidor embutido diretamente à internet.
 
-## Implantação interna com Docker
+## Implantação no XAMPP (Windows)
 
-O projeto inclui Docker Compose com Uvicorn, volume persistente para o SQLite e Caddy para HTTPS interno. No servidor que alcança o HikCentral:
+O caminho de implantação previsto é o XAMPP já usado no ambiente: Apache atende HTTPS e encaminha ao FastAPI, que roda como serviço Python local em `127.0.0.1`. Siga o [guia de instalação e proxy Apache](deploy/xampp/README.md). O app não deve ficar em `htdocs` e a porta do FastAPI não deve ser aberta à rede.
 
-1. Instale Docker Desktop ou Docker Engine com Compose. Por padrão, o proxy publica as portas 80/443 em todas as interfaces.
-2. Copie `.env.example` para `.env`; gere `APP_SECRET` e `APP_ENCRYPTION_KEY` como acima. Troque `APP_DOMAIN` por um nome DNS interno resolvido pelos computadores autorizados. Mantenha `APP_SECURE_COOKIES=true`. Se as portas padrão estiverem ocupadas, ajuste `HTTP_PORT` e `HTTPS_PORT`; para acesso apenas local, defina também `HTTP_BIND_ADDRESS=127.0.0.1`.
-3. Inicie com `docker compose up --build -d` e abra `https://<APP_DOMAIN>` para configurar a primeira conta e as conexões.
-4. Como o Caddy usa uma autoridade interna, exporte o certificado raiz com `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./root.crt` e instale-o como autoridade confiável nos computadores clientes. Sem essa confiança, o navegador exibirá erro de certificado. A rede DNS/firewall deve encaminhar o hostname ao servidor.
-5. Agende diariamente `docker compose exec -T web python -m app.backup` e depois `docker compose cp web:/app/data/backups ./backups` para copiar os snapshots para o host. Faça backup separado do `.env` e do volume `caddy_data`; guarde `.env` com acesso restrito porque contém as chaves de sessão e descriptografia.
+Antes de iniciar operações reais, confirme conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. O smoke test reproduzível `scripts/xampp_proxy_smoke.py` valida setup, sessão, configurações, cookie HTTPS e segredos sem editar o Apache ativo; ele não substitui a instalação do VirtualHost definitivo nem a homologação real.
 
-Antes de iniciar operações reais, confirme conexão com HikCentral e sincronize grupos e níveis na tela de Configurações. O servidor Docker precisa estar na rede local do HikCentral; o Compose não cria essa rota.
+## Implantação alternativa com Docker
 
-Para instalar em um Windows que já use XAMPP, consulte o [guia de proxy Apache para o FastAPI](deploy/xampp/README.md). Nesse modo, Apache/XAMPP atende HTTPS e o serviço Python roda separado em `127.0.0.1`; não é necessário Docker.
+O Compose com Uvicorn, volume SQLite e Caddy permanece como alternativa para um host compatível. Ele não é necessário para a implantação no XAMPP. No servidor Docker, a rede ainda precisa permitir acesso ao HikCentral; o Compose não cria essa rota.
+
+1. Instale Docker Engine/Compose. Por padrão, o proxy publica as portas 80/443 em todas as interfaces.
+2. Copie `.env.example` para `.env`; gere `APP_SECRET` e `APP_ENCRYPTION_KEY`. Configure DNS, `APP_DOMAIN` e `APP_SECURE_COOKIES=true`.
+3. Inicie com `docker compose up --build -d` e configure o administrador e as integrações.
+4. Instale nos clientes a autoridade certificadora interna do Caddy, se usar o HTTPS local padrão.
+5. Agende backup diário e preserve o `.env` e o volume `caddy_data`.
 
 ## Integrações
 
@@ -77,3 +79,4 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Check-in automático e leitor ACR122U local ainda não estão integrados à interface web inicial.
 - A validade cobre também a data do checkout, até o horário final configurado (padrão 23:59:59); essa regra ainda precisa ser conferida no HikCentral real.
 - Homologação real exige acesso do servidor ao HikCentral e credenciais configuradas; testes automatizados usam respostas sintéticas.
+
