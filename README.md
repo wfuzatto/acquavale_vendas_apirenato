@@ -29,6 +29,18 @@ python -m venv .venv
 
 No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `APP_SECURE_COOKIES=false`. Para produção, publique atrás de um proxy HTTPS em um host que tenha rota de rede até o HikCentral e defina `APP_SECURE_COOKIES=true`. Não exponha o servidor embutido diretamente à internet.
 
+## Implantação interna com Docker
+
+O projeto inclui Docker Compose com Uvicorn, volume persistente para o SQLite e Caddy para HTTPS interno. No servidor que alcança o HikCentral:
+
+1. Instale Docker Desktop ou Docker Engine com Compose e confirme que a porta 80/443 está livre.
+2. Copie `.env.example` para `.env`; gere `APP_SECRET` e `APP_ENCRYPTION_KEY` como acima. Troque `APP_DOMAIN` por um nome DNS interno resolvido pelos computadores autorizados. Mantenha `APP_SECURE_COOKIES=true`.
+3. Inicie com `docker compose up --build -d` e abra `https://<APP_DOMAIN>` para configurar a primeira conta e as conexões.
+4. Como o Caddy usa uma autoridade interna, exporte o certificado raiz com `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt ./root.crt` e instale-o como autoridade confiável nos computadores clientes. Sem essa confiança, o navegador exibirá erro de certificado. A rede DNS/firewall deve encaminhar o hostname ao servidor.
+5. Agende diariamente `docker compose exec -T web python -m app.backup` e depois `docker compose cp web:/app/data/backups ./backups` para copiar os snapshots para o host. Faça backup separado do `.env` e do volume `caddy_data`; guarde `.env` com acesso restrito porque contém as chaves de sessão e descriptografia.
+
+Antes de iniciar operações reais, confirme conexão com HikCentral e sincronize grupos e níveis na tela de Configurações. O servidor Docker precisa estar na rede local do HikCentral; o Compose não cria essa rota.
+
 ## Integrações
 
 - As credenciais de HikCentral e Renato ficam no servidor. Valores secretos salvos na tela são criptografados com `APP_ENCRYPTION_KEY`.

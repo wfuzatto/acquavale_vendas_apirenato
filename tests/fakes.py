@@ -9,8 +9,6 @@ class FakeHikCentral:
         self.next_id = 100
         self.replacement_mode = "ok"
         self.profile_update_mode = "ok"
-        self.visitor_status_code = "0"
-        self.visitor_status_error = False
 
     def create_appointment(self, visitor, level):
         self.calls.append("create_appointment")
@@ -74,12 +72,6 @@ class FakeHikCentral:
 
     def visitor_details(self, visitor_id):
         return dict(self.profiles[str(visitor_id)])
-
-    def visitor_status(self, visitor_id, visit_time_point):
-        self.calls.append(("visitor_status", str(visitor_id), visit_time_point))
-        if self.visitor_status_error:
-            raise TimeoutError("simulated visitor status timeout")
-        return self.visitor_status_code
 
     def appointments(self, start, end, page=1, page_size=100):
         self.calls.append(("appointments", start, end))

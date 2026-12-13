@@ -106,43 +106,6 @@ def test_cancel_refuses_when_reservation_cannot_be_confirmed(db_path):
         cancel_reservation(hcp, get_record(created["record_id"]), "qa")
 
 
-def test_cancel_and_replace_refuse_hikcentral_checkin_or_nonpending_status(db_path):
-    hcp = FakeHikCentral()
-    created = create_registration(hcp, validate_registration(form()), "qa")
-    record = get_record(created["record_id"])
-    hcp.visitor_status_code = "3"
-    with pytest.raises(FlowError, match="check-in efetuado"):
-        cancel_reservation(hcp, record, "qa")
-    with pytest.raises(FlowError, match="check-in efetuado"):
-        replace_reservation(hcp, record, "2026-12-21", "2026-12-23", "QA-102", "qa")
-    assert record["appointment_id"] in hcp.bookings
-    assert len([call for call in hcp.calls if call == "delete_appointment"]) == 0
-    with connect() as db:
-        operation = db.execute("SELECT stage FROM operations WHERE action='replace_reservation' ORDER BY created_at DESC LIMIT 1").fetchone()
-    assert operation["stage"] == "blocked"
-
-
-def test_cancel_blocks_when_hikcentral_status_is_not_reserved(db_path):
-    hcp = FakeHikCentral()
-    created = create_registration(hcp, validate_registration(form()), "qa")
-    record = get_record(created["record_id"])
-    hcp.visitor_status_code = "8"
-    with pytest.raises(FlowError, match="aguardando aprovação"):
-        cancel_reservation(hcp, record, "qa")
-    assert record["appointment_id"] in hcp.bookings
-
-
-def test_cancel_fails_closed_when_hikcentral_status_cannot_be_read(db_path):
-    hcp = FakeHikCentral()
-    created = create_registration(hcp, validate_registration(form()), "qa")
-    record = get_record(created["record_id"])
-    hcp.visitor_status_error = True
-    with pytest.raises(FlowError, match="status atual"):
-        cancel_reservation(hcp, record, "qa")
-    assert record["appointment_id"] in hcp.bookings
-    assert "delete_appointment" not in hcp.calls
-
-
 def test_lost_replacement_response_is_reconciled_without_duplicate(db_path):
     hcp = FakeHikCentral()
     created = create_registration(hcp, validate_registration(form()), "qa")

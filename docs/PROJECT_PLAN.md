@@ -92,7 +92,7 @@ Navegador (HTTPS)
 - QA sintético mais recente: 23 testes passaram em `pytest`, incluindo fluxo web cadastro→edição→troca→busca→cancelamento, edição após cancelamento, bloqueio por status HikCentral/check-in e falha de consulta, consulta Renato simulada, recuperação de troca, edição incerta sem repetição cega, controle de frequência, horários configuráveis, paginação, assinatura e backup/verificação de integridade do SQLite.
 - Smoke test em servidor Uvicorn real no localhost: health, criação da primeira conta, cookie/sessão HTTP de desenvolvimento, gravação de configurações, segredos ausentes do HTML e criptografados no SQLite.
 - O teste de integração real não foi executado: este checkout não tem credenciais nem catálogo HikCentral configurados, e não há confirmação de host com rota à rede local. Não reutilizar credenciais do EXE; configurar uma credencial própria após disponibilização.
-- O código está no `main` remoto e o checkout local está sincronizado. O serviço de produção continua pendente.
+- O código está no `main` remoto e o checkout local está sincronizado. Um pacote Docker Compose com HTTPS interno está preparado; implantação real depende do host, DNS, confiança CA nos clientes e rota de rede para o HikCentral.
 - O utilitário `python -m app.backup` cria snapshots consistentes do SQLite, confere integridade e aplica retenção; o backup diário ainda precisa ser agendado no host de produção.
 - O `.env.example` usa cookies compatíveis com HTTP local; em produção a configuração exige HTTPS e `APP_SECURE_COOKIES=true`.
 

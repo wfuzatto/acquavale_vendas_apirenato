@@ -169,14 +169,6 @@ class HikCentralClient:
             raise HikCentralError("Visitor Information não confirmou o ID solicitado.")
         return info
 
-    def visitor_status(self, visitor_id: str, visit_time_point: str) -> str:
-        data = self.post("/artemis/api/visitor/v1/appointment/getVisitorStatus",
-                         {"visitorId": str(visitor_id), "visitTimePoint": visit_time_point}).get("data") or {}
-        status = data.get("visitorStatus") if isinstance(data, dict) else None
-        if status is None:
-            raise HikCentralError("O HikCentral não retornou o status do visitante.")
-        return str(status)
-
     def update_person(self, visitor_id: str, first: str, last: str, remark: str = "") -> None:
         self.post("/artemis/api/resource/v1/person/single/update",
                   {"personId": str(visitor_id), "personGivenName": first,

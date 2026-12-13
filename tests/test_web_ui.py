@@ -81,6 +81,14 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
 
         before_search = client.get("/records", params={"entry_from": "2026-12-20", "exit_to": "2026-12-22"})
         assert "QA-teste Hospede-teste" in before_search.text
+        entry_search = client.get("/records", params={"entry_from": "2026-12-20"})
+        assert "QA-teste Hospede-teste" in entry_search.text
+        assert hcp.calls[-1] == ("appointments", "2026-12-20T00:00:00-03:00",
+                                 "2099-12-31T23:59:59-03:00")
+        exit_search = client.get("/records", params={"exit_to": "2026-12-22"})
+        assert "QA-teste Hospede-teste" in exit_search.text
+        assert hcp.calls[-1] == ("appointments", "2000-01-01T00:00:00-03:00",
+                                 "2026-12-22T23:59:59-03:00")
         edit = client.get("/records/1/edit")
         replacement = client.post("/records/1/reservation", data={"csrf": csrf_from(edit),
             "entry_date": "2026-12-21", "exit_date": "2026-12-23", "apartment": "QA-202"},
