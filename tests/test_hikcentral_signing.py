@@ -33,6 +33,35 @@ def test_appointment_list_paginates_and_normalizes_wrapped_visitor_info():
     assert _visitor_info({"VisitorInfoList": [{"VisitorInfo": {"visitorId": "8"}}]}) == {"visitorId": "8"}
 
 
+def test_appointment_confirmation_and_reconciliation_search_past_page_five():
+    class Client(HikCentralClient):
+        def __init__(self):
+            self.pages = []
+            self.rows = [{"appointRecordId": str(i),
+                          "appointStartTime": "2026-12-20T00:00:00-03:00",
+                          "appointEndTime": "2026-12-22T23:59:59-03:00",
+                          "visitorInfo": {"visitorId": "other"}} for i in range(501)]
+            self.rows.append({"appointRecordId": "target", "appointStartTime": "2026-12-20T00:00:00-03:00",
+                              "appointEndTime": "2026-12-22T23:59:59-03:00",
+                              "visitorInfo": {"visitorId": "visitor-7"}})
+
+        def appointments(self, start, end, page=1, page_size=100):
+            self.pages.append(page)
+            offset = (page - 1) * page_size
+            return {"list": self.rows[offset:offset + page_size], "total": len(self.rows)}
+
+    client = Client()
+    entry, exit = "2026-12-20T00:00:00-03:00", "2026-12-22T23:59:59-03:00"
+    row = client.find_appointment("target", entry, exit, "visitor-7")
+    assert row and row["appointRecordId"] == "target"
+    assert max(client.pages) == 6
+
+    client.pages.clear()
+    matches = client.find_appointment_by_period(entry, exit, "visitor-7")
+    assert [item["appointRecordId"] for item in matches] == ["target"]
+    assert max(client.pages) == 6
+
+
 def test_hikcentral_profile_edit_posts_fields_and_reads_back_both_records():
     class Response:
         def __init__(self, data):
