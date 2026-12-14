@@ -15,6 +15,9 @@
 <label>Grupo Visitor inicial<input name="preferred_group" value="{{ values.get('preferred_group','') }}"></label>
 <label>Validade diária — início<input type="time" name="validity_start" value="{{ values.get('validity_start','00:00:00')[:5] }}" step="1"></label>
 <label>Validade diária — fim<input type="time" name="validity_end" value="{{ values.get('validity_end','23:59:59')[:5] }}" step="1"></label>
+<h2 class="wide">Vínculos e ingressos</h2>
+<label class="wide">Nível por grupo Visitor<textarea name="group_level_map" rows="4" placeholder="Day use=DAY_USE&#10;Hóspedes Serra=VISITANTE_SERRA&#10;Hóspedes Vale=VISITANTE_VALE&#10;Visitors=LOJA ACQUAVALE">{{ values.get('group_level_map','') }}</textarea><small class="field-hint">Um vínculo por linha: Grupo Visitor=Nome do nível HikCentral. O nível correspondente será selecionado e conferido no servidor.</small></label>
+<label class="wide">Ingressos por duração<textarea name="ticket_rules" rows="4" placeholder="1 dia;1;09:00;17:00&#10;2 dias;2;09:00;17:00&#10;3 dias;3;09:00;17:00">{{ values.get('ticket_rules','') }}</textarea><small class="field-hint">Formato: Nome;Dias;Abertura;Fechamento. As datas continuam limitadas de 1 a 9 dias; quando houver regra para a duração escolhida, os horários dela serão enviados.</small></label>
 <div class="wide"><button class="primary">Salvar configurações</button></div></form>
 <div class="settings-actions"><form method="post" action="/settings/sync-hikcentral"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Testar HikCentral e carregar grupos/níveis</button></form>
 <form method="post" action="/settings/check-hikcentral-application"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Verificar fila global de aplicação Visitor</button></form>

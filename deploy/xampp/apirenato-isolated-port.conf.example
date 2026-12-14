@@ -1,6 +1,6 @@
-Listen 8443
+Listen 8444
 
-<VirtualHost *:8443>
+<VirtualHost *:8444>
     # Use a dedicated DNS name, or the server IP if the TLS certificate covers it.
     ServerName catraca.exemplo.interno
 
@@ -11,6 +11,9 @@ Listen 8443
     ProxyRequests Off
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
+    # Identifica este VirtualHost para as regras globais do PMS não reescreverem
+    # os redirects da aplicação para /pms/.
+    SetEnv APIRenato 1
     # Keep shared XAMPP routes (notably /login to the legacy PMS) out of this vhost.
     ProxyPassInherit Off
     RewriteEngine On

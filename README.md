@@ -33,17 +33,7 @@ No primeiro acesso, crie o administrador. Para desenvolvimento local, mantenha `
 
 O caminho de implantação previsto é o XAMPP já usado no ambiente: Apache atende HTTPS e encaminha ao FastAPI, que roda como serviço Python local em `127.0.0.1`. Siga o [guia de instalação e proxy Apache](deploy/xampp/README.md). O app não deve ficar em `htdocs` e a porta do FastAPI não deve ser aberta à rede.
 
-Antes de iniciar operações reais, configure conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. Neste host, o XAMPP publica APIRenato por HTTPS em `https://192.168.51.94:8443/`; o VirtualHost está ativo, `httpd.exe -t` retorna `Syntax OK`, e `/health` e `/login` foram verificados por HTTPS. O E2E reproduzível `scripts/xampp_proxy_smoke.py` também valida, por HTTPS no Apache temporário, o fluxo completo contra um HikCentral simulado com HMAC verificado, sem alterar o Apache ativo. Esses testes não substituem a homologação no HikCentral real nem a confiança do certificado nos computadores clientes.
-
-## Implantação alternativa com Docker
-
-O Compose com Uvicorn, volume SQLite e Caddy permanece como alternativa para um host compatível. Ele não é necessário para a implantação no XAMPP. No servidor Docker, a rede ainda precisa permitir acesso ao HikCentral; o Compose não cria essa rota.
-
-1. Instale Docker Engine/Compose. Por padrão, o proxy publica as portas 80/443 em todas as interfaces.
-2. Copie `.env.example` para `.env`; gere `APP_SECRET` e `APP_ENCRYPTION_KEY`. Configure DNS, `APP_DOMAIN` e `APP_SECURE_COOKIES=true`.
-3. Inicie com `docker compose up --build -d` e configure o administrador e as integrações.
-4. Instale nos clientes a autoridade certificadora interna do Caddy, se usar o HTTPS local padrão.
-5. Agende backup diário e preserve o `.env` e o volume `caddy_data`.
+Antes de iniciar operações reais, configure conexão ao HikCentral e sincronize grupos e níveis na tela de Configurações. O host precisa ter rota à rede do HikCentral. Neste host, o XAMPP publica APIRenato por HTTPS em `https://192.168.51.94:8444/`; o VirtualHost e a tarefa FastAPI estão ativos. `/health` respondeu HTTP 200 com validação do certificado. O E2E reproduzível `scripts/xampp_proxy_smoke.py` valida o ciclo completo por HTTPS temporário contra um mock HMAC. A homologação real também passou: cadastro, edição do perfil, alteração de datas e grupo via API dedicada do HikCentral, cancelamento e preservação do perfil. As estações clientes ainda precisam confiar no certificado instalado.
 
 ## Integrações
 
@@ -67,7 +57,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Ingressos de 1 a 9 dias corridos, contados incluindo as datas de entrada e saída; cadastro e troca de reserva exibem a contagem e o servidor valida o limite.
 - Foto facial pode ser escolhida em JPEG ou capturada pela webcam no navegador em contexto HTTPS seguro.
 - Edição de nome, sobrenome e apartamento/Remark em Visitor Information independentemente da reserva; permite também substituir o cartão e/ou a foto facial sem alterar a reserva, com reaplicação e leitura de confirmação no HikCentral.
-- Troca da reserva: confirma a anterior, verifica que o visitante ainda está no status “reservado”, exclui somente o agendamento e cria uma nova vinculada ao mesmo Visitor ID.
+- Edição da reserva: confirma o agendamento e seu status “reservado”, atualiza-o pelo endpoint do HikCentral, preserva o Visitor ID e verifica o novo ID, período e nível de acesso por leitura.
 - Cancelamento verifica o status atual no HikCentral; só remove reserva ainda “reservada” e preserva o Visitor Information. Se houver check-in, aprovação pendente ou falha na leitura de status, não apaga.
 - Busca de reservas no HikCentral por entrada a partir de uma data e/ou saída até uma data; cada critério filtra seu próprio campo e os resultados remotos são conferidos localmente. Se o HikCentral estiver indisponível, o histórico local aplica os mesmos filtros usando a data local do ISO 8601.
 - Configurações e diagnóstico de grupos/níveis de acesso, horários diários de validade e API Renato.
@@ -77,7 +67,7 @@ Para restaurar, pare o serviço, preserve o banco atual e copie o arquivo de bac
 - Pesquisa por apartamento/UH requer endpoint ou base autorizada que ofereça o filtro.
 - A consulta disponível nesta versão é pelo código completo da reserva; ela não procura reservas a partir do número do apartamento.
 - Check-in automático e leitor ACR122U local ainda não estão integrados à interface web inicial.
-- A validade cobre também a data do checkout, até o horário final configurado (padrão 23:59:59); essa regra ainda precisa ser conferida no HikCentral real.
-- Homologação real exige acesso do servidor ao HikCentral e credenciais configuradas; testes automatizados usam respostas sintéticas.
+- A validade inclui a data do checkout até o horário final configurado (padrão 23:59:59); confirme se o perfil de acesso das catracas limita o horário conforme a configuração operacional.
+- Homologação real do fluxo cadastral foi concluída no HikCentral; o leitor ACR122U por PC/SC ainda não está conectado diretamente à interface web.
 
 

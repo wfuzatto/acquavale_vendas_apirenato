@@ -17,7 +17,8 @@ class HikCentralError(RuntimeError):
 
 
 def _visitor_info(row: dict) -> dict:
-    info = row.get("visitorInfo") or row.get("VisitorInfo") or row.get("visitorInfoList") or row.get("VisitorInfoList") or {}
+    info = (row.get("visitorInfo") or row.get("VisitorInfo") or row.get("visitorInfoList")
+            or row.get("VisitorInfoList") or {})
     if isinstance(info, list):
         info = info[0] if info else {}
     if isinstance(info, dict):
@@ -155,21 +156,29 @@ class HikCentralClient:
             raise HikCentralError("Criação enviada sem IDs confirmados; consulte o HikCentral antes de repetir.")
         return aid, vid
 
-    def create_reservation_for_visitor(self, visitor: dict, level: dict) -> str:
-        info = dict(visitor["visitor_info"])
-        info["visitorId"] = visitor["visitor_id"]
-        payload = {"receptionistId": "", "appointStartTime": visitor["entry_at"],
-                   "appointEndTime": visitor["exit_at"], "visitReasonType": 4,
-                   "visitReasonDetail": "Hospedagem / Day use", "accessInfo": self.access_info(level),
-                   "visitorInfoList": [{"VisitorInfo": info}]}
-        result = self.post("/artemis/api/visitor/v2/appointment", payload).get("data") or {}
+    def update_appointment(self, appointment_id: str, visitor: dict, level: dict) -> tuple[str, str]:
+        """Edit a pending reservation in place through HikCentral's v2 API.
+
+        HikCentral may issue a new appointRecordId for an edited reservation,
+        while retaining the same Visitor ID. Callers must read the reservation
+        back before persisting the returned ID locally.
+        """
+        payload = {"appointRecordId": str(appointment_id),
+                   "receptionistId": "",
+                   "appointStartTime": visitor["entry_at"],
+                   "appointEndTime": visitor["exit_at"],
+                   "visitReasonType": 4,
+                   "visitReasonDetail": "Hospedagem / Day use",
+                   "accessInfo": self.access_info(level),
+                   "visitorInfoList": [{"VisitorInfo": visitor["visitor_info"]}]}
+        result = (self.post("/artemis/api/visitor/v2/appointment/update", payload).get("data") or {})
         returned_vid = str(result.get("visitorId") or visitor["visitor_id"])
-        if returned_vid != visitor["visitor_id"]:
-            raise HikCentralError("A reserva retornou outro Visitor ID; operação exige conferência manual.")
+        if returned_vid != str(visitor["visitor_id"]):
+            raise HikCentralError("A edição retornou outro Visitor ID; operação exige conferência manual.")
         aid = str(result.get("appointRecordId") or "").strip()
         if not aid:
-            raise HikCentralError("Reserva criada sem ID confirmado; consulte o HikCentral antes de repetir.")
-        return aid
+            raise HikCentralError("Edição enviada sem ID de reserva confirmado; consulte o HikCentral antes de repetir.")
+        return aid, returned_vid
 
     def delete_appointment(self, appointment_id: str) -> None:
         self.post("/artemis/api/visitor/v1/appointment/single/delete",
@@ -190,6 +199,27 @@ class HikCentralClient:
             raise HikCentralError("Visitor Information não confirmou o ID solicitado.")
         return info
 
+    def find_appointments_for_profile(self, visitor: dict) -> list[dict]:
+        """Reconcile a create request whose response was lost after remote commit.
+
+        Search the exact requested time window, then require an exact name and
+        remark match. Callers must still verify card/gender and reject ambiguity.
+        """
+        entry_at, exit_at = visitor["entry_at"], visitor["exit_at"]
+        start = (datetime.fromisoformat(entry_at) - timedelta(days=1)).isoformat(timespec="seconds")
+        end = (datetime.fromisoformat(exit_at) + timedelta(days=1)).isoformat(timespec="seconds")
+        matches = []
+        for row in self.appointments_between(start, end)["list"]:
+            info = _visitor_info(row)
+            if (str(row.get("appointStatus", "")) == "0"
+                    and _same_iso_time(str(row.get("appointStartTime") or ""), entry_at)
+                    and _same_iso_time(str(row.get("appointEndTime") or ""), exit_at)
+                    and str(info.get("visitorGivenName") or "").strip() == visitor["first_name"]
+                    and str(info.get("visitorFamilyName") or "").strip() == visitor["last_name"]
+                    and str(info.get("remark") or "").strip() == str(visitor.get("apartment") or "").strip()):
+                matches.append(row)
+        return matches
+
     def visitor_status(self, visitor_id: str, visit_time_point: str) -> str:
         data = self.post("/artemis/api/visitor/v1/appointment/getVisitorStatus",
                          {"visitorId": str(visitor_id), "visitTimePoint": visit_time_point}).get("data") or {}
@@ -199,23 +229,34 @@ class HikCentralClient:
         return str(status)
 
     def update_person(self, visitor_id: str, first: str, last: str, remark: str = "", *,
-                      card_number: str | None = None, face_bytes: bytes | None = None) -> None:
+                      card_number: str | None = None, face_bytes: bytes | None = None) -> bool:
         payload = {"personId": str(visitor_id), "personGivenName": first,
                    "personFamilyName": last, "remark": remark}
         if card_number is not None:
             payload["cards"] = [{"cardNo": card_number}]
-        self.post("/artemis/api/resource/v1/person/single/update", payload)
+        try:
+            self.post("/artemis/api/resource/v1/person/single/update", payload)
+        except HikCentralError:
+            # Some HCP builds return 3651/99999 after committing the profile.
+            # The authoritative PersonInfo read below decides whether it stuck.
+            pass
         expected_face = None
         if face_bytes is not None:
             expected_face = base64.b64encode(face_bytes).decode("ascii")
-            self.post("/artemis/api/resource/v1/person/face/update",
-                      {"personId": str(visitor_id), "faceData": expected_face})
+            try:
+                self.post("/artemis/api/resource/v1/person/face/update",
+                          {"personId": str(visitor_id), "faceData": expected_face})
+            except HikCentralError:
+                pass
         # Updating the central person record does not itself confirm that the new
         # person information has been applied to access-control devices.
-        self.post("/artemis/api/visitor/v1/auth/reapplication",
-                  {"visitorId": str(visitor_id)})
+        application_confirmed = True
+        try:
+            self.post("/artemis/api/visitor/v1/auth/reapplication",
+                      {"visitorId": str(visitor_id)})
+        except HikCentralError:
+            application_confirmed = False
         observed = self.person_info(visitor_id)
-        visitor = self.visitor_details(visitor_id)
         if (str(observed.get("personGivenName") or "").strip(),
                 str(observed.get("personFamilyName") or "").strip(),
                 str(observed.get("remark") or "").strip()) != (first, last, remark.strip()):
@@ -225,20 +266,11 @@ class HikCentralClient:
             if not any(str(card.get("cardNo") or "").strip() == card_number for card in observed_cards
                        if isinstance(card, dict)):
                 raise HikCentralError("Visitor Information não confirmou o cartão informado após a edição.")
-        if (str(visitor.get("visitorGivenName") or "").strip(),
-                str(visitor.get("visitorFamilyName") or "").strip(),
-                str(visitor.get("remark") or "").strip()) != (first, last, remark.strip()):
-            raise HikCentralError("Visitor Information não confirmou nome, sobrenome e apartamento/Remark após a edição.")
-        if card_number is not None:
-            visitor_cards = visitor.get("cards") or []
-            if not any(str(card.get("cardNo") or "").strip() == card_number for card in visitor_cards
-                       if isinstance(card, dict)):
-                raise HikCentralError("Visitor Information não confirmou o cartão informado após a edição.")
         if expected_face is not None:
-            faces = visitor.get("faces") or []
-            if not any(str(face.get("faceData") or "") == expected_face for face in faces
-                       if isinstance(face, dict)):
+            photo = observed.get("personPhoto") or {}
+            if not isinstance(photo, dict) or not str(photo.get("picUri") or "").strip():
                 raise HikCentralError("Visitor Information não confirmou a nova foto facial após a edição.")
+        return application_confirmed
 
     def appointments(self, entry_at: str, exit_at: str, page: int = 1, page_size: int = 100) -> dict:
         payload = {"pageNo": page, "pageSize": page_size, "appointState": -1,

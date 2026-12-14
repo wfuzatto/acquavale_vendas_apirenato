@@ -49,7 +49,8 @@ def init_db(path: Path | None = None) -> None:
         CREATE TABLE IF NOT EXISTS records (
           id INTEGER PRIMARY KEY, visitor_id TEXT NOT NULL, appointment_id TEXT NOT NULL,
           reservation_code TEXT NOT NULL DEFAULT '', first_name TEXT NOT NULL,
-          last_name TEXT NOT NULL, apartment TEXT NOT NULL DEFAULT '', visitor_group TEXT NOT NULL,
+          last_name TEXT NOT NULL, gender INTEGER NOT NULL DEFAULT 0,
+          apartment TEXT NOT NULL DEFAULT '', visitor_group TEXT NOT NULL,
           level_id TEXT NOT NULL, level_name TEXT NOT NULL, entry_at TEXT NOT NULL, exit_at TEXT NOT NULL,
           checkin_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'confirmed',
           created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -80,6 +81,9 @@ def init_db(path: Path | None = None) -> None:
           created_at TEXT NOT NULL, PRIMARY KEY(action, token_hash)
         );
         """)
+        record_columns = {row[1] for row in db.execute("PRAGMA table_info(records)").fetchall()}
+        if "gender" not in record_columns:
+            db.execute("ALTER TABLE records ADD COLUMN gender INTEGER NOT NULL DEFAULT 0")
 
 
 def now_iso() -> str:
@@ -138,12 +142,12 @@ def save_record(data: dict, actor: str, record_id: int | None = None) -> int:
     stamp = now_iso()
     with transaction() as db:
         if record_id is None:
-            cursor = db.execute("""INSERT INTO records(visitor_id,appointment_id,reservation_code,first_name,last_name,apartment,visitor_group,level_id,level_name,entry_at,exit_at,checkin_id,status,created_by,created_at,updated_at)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (data["visitor_id"], data["appointment_id"], data.get("reservation_code", ""), data["first_name"], data["last_name"], data.get("apartment", ""), data["visitor_group"], data["level_id"], data["level_name"], data["entry_at"], data["exit_at"], data.get("checkin_id", ""), data.get("status", "confirmed"), actor, stamp, stamp))
+            cursor = db.execute("""INSERT INTO records(visitor_id,appointment_id,reservation_code,first_name,last_name,gender,apartment,visitor_group,level_id,level_name,entry_at,exit_at,checkin_id,status,created_by,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (data["visitor_id"], data["appointment_id"], data.get("reservation_code", ""), data["first_name"], data["last_name"], int(data.get("gender", 0)), data.get("apartment", ""), data["visitor_group"], data["level_id"], data["level_name"], data["entry_at"], data["exit_at"], data.get("checkin_id", ""), data.get("status", "confirmed"), actor, stamp, stamp))
             return int(cursor.lastrowid)
-        db.execute("""UPDATE records SET visitor_id=?,appointment_id=?,reservation_code=?,first_name=?,last_name=?,apartment=?,visitor_group=?,level_id=?,level_name=?,entry_at=?,exit_at=?,checkin_id=?,status=?,updated_at=? WHERE id=?""",
-                   (data["visitor_id"], data["appointment_id"], data.get("reservation_code", ""), data["first_name"], data["last_name"], data.get("apartment", ""), data["visitor_group"], data["level_id"], data["level_name"], data["entry_at"], data["exit_at"], data.get("checkin_id", ""), data.get("status", "confirmed"), stamp, record_id))
+        db.execute("""UPDATE records SET visitor_id=?,appointment_id=?,reservation_code=?,first_name=?,last_name=?,gender=?,apartment=?,visitor_group=?,level_id=?,level_name=?,entry_at=?,exit_at=?,checkin_id=?,status=?,updated_at=? WHERE id=?""",
+                   (data["visitor_id"], data["appointment_id"], data.get("reservation_code", ""), data["first_name"], data["last_name"], int(data.get("gender", 0)), data.get("apartment", ""), data["visitor_group"], data["level_id"], data["level_name"], data["entry_at"], data["exit_at"], data.get("checkin_id", ""), data.get("status", "confirmed"), stamp, record_id))
         return record_id
 
 

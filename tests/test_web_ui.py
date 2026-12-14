@@ -107,6 +107,7 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         created_response = client.post("/register", data={
             "csrf": csrf_from(register), "submission_token": hidden_value(register, "submission_token"),
             "first_name": "QA", "last_name": "Hospede",
+            "gender": "1",
             "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
             "apartment": "QA-201", "reservation_code": "QA-CODE", "entry_date": "2026-12-20",
             "exit_date": "2026-12-22", "card_number": "QA201"}, follow_redirects=False)
@@ -141,11 +142,11 @@ def test_web_manual_registration_edit_replace_cancel_and_date_search(db_path, mo
         assert "QA-teste Hospede-teste" in entry_search.text
         assert "Fora Entrada" not in entry_search.text
         assert hcp.calls[-1] == ("appointments", "2026-12-20T00:00:00-03:00",
-                                 "2099-12-31T23:59:59-03:00")
+                                 "2027-01-19T23:59:59-03:00")
         exit_search = client.get("/records", params={"exit_to": "2026-12-22"})
         assert "QA-teste Hospede-teste" in exit_search.text
         assert "Fora Saida" not in exit_search.text
-        assert hcp.calls[-1] == ("appointments", "2000-01-01T00:00:00-03:00",
+        assert hcp.calls[-1] == ("appointments", "2026-11-22T00:00:00-03:00",
                                  "2026-12-22T23:59:59-03:00")
         edit = client.get("/records/1/edit")
         replacement = client.post("/records/1/reservation", data={"csrf": csrf_from(edit),
@@ -186,6 +187,7 @@ def test_web_registration_accepts_facial_photo_without_card(db_path, monkeypatch
         response = client.post("/register", data={
             "csrf": csrf_from(register), "submission_token": hidden_value(register, "submission_token"),
             "first_name": "QA", "last_name": "Facial",
+            "gender": "2",
             "visitor_group": "Hospedes Vale", "level_id": "level-1", "level_name": "VISITANTE_VALE",
             "apartment": "QA-FACE", "entry_date": "2026-12-20", "exit_date": "2026-12-21",
             "card_number": ""}, files={"photo": ("face.jpg", face, "image/jpeg")}, follow_redirects=False)
@@ -211,6 +213,7 @@ def test_web_registration_replay_with_same_submission_token_creates_only_once(db
         payload = {"csrf": csrf_from(register),
             "submission_token": hidden_value(register, "submission_token"),
             "first_name": "QA", "last_name": "Replay", "visitor_group": "Hospedes Vale",
+            "gender": "1",
             "level_id": "level-1", "level_name": "VISITANTE_VALE", "apartment": "QA-REPLAY",
             "entry_date": "2026-12-20", "exit_date": "2026-12-20", "card_number": "QAREPLAY1"}
 

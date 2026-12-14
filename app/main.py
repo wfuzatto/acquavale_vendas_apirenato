@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -21,6 +21,7 @@ from .renato_client import RenatoClient
 from .security import (RateLimitExceeded, csrf_token, enforce_rate_limit, hash_password,
                        require_csrf, verify_password)
 from .settings_store import get_values, set_values
+from .visitor_config import parse_group_level_map, parse_ticket_rules
 
 
 @asynccontextmanager
@@ -180,6 +181,7 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
                   hik_ca_file: str = Form(""), renato_token_url: str = Form(""),
                   renato_reservation_url: str = Form(""), renato_cpf: str = Form(""),
                   renato_password: str = Form(""), preferred_group: str = Form(""),
+                  group_level_map: str = Form(""), ticket_rules: str = Form(""),
                   validity_start: str = Form("00:00:00"),
                   validity_end: str = Form("23:59:59")):
     try:
@@ -188,10 +190,13 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
             raise ValueError("A URL do HikCentral deve usar HTTPS.")
         validity_start = parse_daily_time(validity_start).isoformat()
         validity_end = parse_daily_time(validity_end).isoformat()
+        parse_group_level_map(group_level_map)
+        parse_ticket_rules(ticket_rules)
         set_values({"hik_url": hik_url, "hik_key": hik_key, "hik_secret": hik_secret,
             "hik_ca_file": hik_ca_file, "renato_token_url": renato_token_url,
             "renato_reservation_url": renato_reservation_url, "renato_cpf": renato_cpf,
             "renato_password": renato_password, "preferred_group": preferred_group,
+            "group_level_map": group_level_map, "ticket_rules": ticket_rules,
             "validity_start": validity_start, "validity_end": validity_end})
         flash(request, "message", "Configurações salvas; credenciais armazenadas criptografadas.")
     except (ValueError, RuntimeError) as exc:
@@ -289,8 +294,11 @@ def choices():
 def registration_page(request: Request, user=Depends(current_user)):
     groups, levels = choices()
     values = get_values()
+    group_level_map = parse_group_level_map(values.get("group_level_map", ""))
+    ticket_rules = parse_ticket_rules(values.get("ticket_rules", ""))
     return render(request, "register.html", user, groups=groups, levels=levels,
                   preferred_group=values.get("preferred_group", ""),
+                  group_level_map=group_level_map, ticket_rules=ticket_rules,
                   submission_token=secrets.token_urlsafe(32))
 
 
@@ -298,6 +306,7 @@ def registration_page(request: Request, user=Depends(current_user)):
 async def register(request: Request, user=Depends(current_user), csrf: str = Form(...),
                    submission_token: str = Form(...),
                    first_name: str = Form(...), last_name: str = Form(...), visitor_group: str = Form(...),
+                   gender: int = Form(...),
                    level_id: str = Form(...), level_name: str = Form(...), apartment: str = Form(""),
                    reservation_code: str = Form(""), entry_date: str = Form(...), exit_date: str = Form(...),
                    card_number: str = Form(""), photo: UploadFile | None = File(None)):
@@ -305,13 +314,19 @@ async def register(request: Request, user=Depends(current_user), csrf: str = For
         require_csrf(request, csrf)
         photo_bytes = await photo.read(2_000_001) if photo else b""
         data = validate_registration({"first_name": first_name, "last_name": last_name,
+            "gender": gender,
             "visitor_group": visitor_group, "level_id": level_id, "level_name": level_name,
             "apartment": apartment, "reservation_code": reservation_code,
             "entry_date": entry_date, "exit_date": exit_date,
             "card_number": card_number, "photo_bytes": photo_bytes})
         config_values = get_values()
+        group_level_map = parse_group_level_map(config_values.get("group_level_map", ""))
+        expected_level = group_level_map.get(data["visitor_group"])
+        if expected_level and data["level_name"] != expected_level:
+            raise FlowError(f"O grupo {data['visitor_group']} está vinculado ao nível {expected_level}.")
+        ticket_rules = parse_ticket_rules(config_values.get("ticket_rules", ""))
         data = apply_validity_times(data, config_values.get("validity_start", "00:00:00"),
-                                    config_values.get("validity_end", "23:59:59"))
+                                    config_values.get("validity_end", "23:59:59"), ticket_rules)
         groups, levels = choices()
         if not any(g["name"] == data["visitor_group"] for g in groups):
             raise FlowError("Selecione um grupo Visitor sincronizado do HikCentral.")
@@ -323,7 +338,10 @@ async def register(request: Request, user=Depends(current_user), csrf: str = For
             return RedirectResponse("/register", status_code=303)
         result = create_registration(hcp(), data, user["username"])
         audit(user["username"], "create_visitor_reservation", str(result["record_id"]), "confirmed")
-        flash(request, "message", f"Cadastro confirmado · Visitor {result['visitor_id']} · Reserva {result['appointment_id']}.")
+        message = f"Cadastro confirmado · Visitor {result['visitor_id']} · Reserva {result['appointment_id']}."
+        if not result.get("application_confirmed", True):
+            message += " Visitor Information está salva, mas o HikCentral não confirmou a reaplicação aos dispositivos."
+        flash(request, "message", message)
         return RedirectResponse("/records", status_code=303)
     except Exception as exc:
         audit(user["username"], "create_visitor_reservation", outcome="failed")
@@ -356,8 +374,14 @@ def records_page(request: Request, user=Depends(current_user), entry_from: str =
     rows, remote_error = [], ""
     if entry_from or exit_to:
         try:
-            start = date.fromisoformat(entry_from) if entry_from else date(2000, 1, 1)
-            end = date.fromisoformat(exit_to) if exit_to else date(2099, 12, 31)
+            if entry_from and exit_to:
+                start, end = date.fromisoformat(entry_from), date.fromisoformat(exit_to)
+            elif entry_from:
+                start = date.fromisoformat(entry_from)
+                end = start + timedelta(days=30)
+            else:
+                end = date.fromisoformat(exit_to)
+                start = end - timedelta(days=30)
             if end < start:
                 raise ValueError("A data final não pode ser anterior à inicial.")
             remote = remote_rows(hcp().appointments_between(f"{start}T00:00:00-03:00",
@@ -396,7 +420,9 @@ def edit_page(request: Request, record_id: int, user=Depends(current_user)):
     groups, _ = choices()
     if record["visitor_group"] and not any(g["name"] == record["visitor_group"] for g in groups):
         groups.append({"id": "stored", "name": record["visitor_group"]})
-    return render(request, "edit.html", user, record=record, groups=groups)
+    group_level_map = parse_group_level_map(get_values().get("group_level_map", ""))
+    return render(request, "edit.html", user, record=record, groups=groups,
+                  group_level_map=group_level_map)
 
 
 @app.post("/records/{record_id}/profile")
@@ -410,10 +436,13 @@ async def edit_profile_route(request: Request, record_id: int, user=Depends(curr
         if not record:
             raise FlowError("Registro local não encontrado.")
         photo_bytes = await photo.read(2_000_001) if photo else b""
-        edit_profile(hcp(), record, first_name, last_name, apartment, user["username"],
-                     card_number=card_number, photo_bytes=photo_bytes)
+        updated = edit_profile(hcp(), record, first_name, last_name, apartment, user["username"],
+                               card_number=card_number, photo_bytes=photo_bytes)
         audit(user["username"], "edit_visitor_information", str(record_id), "confirmed")
-        flash(request, "message", "Visitor Information atualizado e confirmado.")
+        message = "Visitor Information atualizado e confirmado."
+        if not updated.get("application_confirmed", True):
+            message += " O HikCentral não confirmou a reaplicação aos dispositivos."
+        flash(request, "message", message)
     except Exception as exc:
         audit(user["username"], "edit_visitor_information", str(record_id), "failed")
         flash(request, "error", str(exc)[:300])
@@ -437,12 +466,24 @@ def edit_reservation_route(request: Request, record_id: int, user=Depends(curren
         if requested_group != record["visitor_group"] and not any(g["name"] == requested_group for g in groups):
             raise FlowError("Selecione um grupo Visitor sincronizado do HikCentral.")
         config_values = get_values()
+        ticket_rules = parse_ticket_rules(config_values.get("ticket_rules", ""))
+        group_level_map = parse_group_level_map(config_values.get("group_level_map", ""))
+        levels = choices()[1]
+        mapped_level = group_level_map.get(requested_group)
+        selected_level = next((item for item in levels if item["name"] == mapped_level), None)
+        if mapped_level and selected_level is None:
+            raise FlowError(f"O nível configurado para {requested_group} não foi sincronizado do HikCentral.")
         result = replace_reservation(hcp(), record, entry_date, exit_date, apartment, user["username"],
                                      start_time=config_values.get("validity_start", "00:00:00"),
                                      end_time=config_values.get("validity_end", "23:59:59"),
-                                     visitor_group=requested_group)
+                                     visitor_group=requested_group, ticket_rules=ticket_rules,
+                                     level_id=selected_level["id"] if selected_level else record["level_id"],
+                                     level_name=selected_level["name"] if selected_level else record["level_name"])
         audit(user["username"], "replace_reservation", str(record_id), "confirmed")
-        flash(request, "message", f"Reserva substituída e confirmada · novo ID {result['appointment_id']}.")
+        message = f"Reserva atualizada e confirmada · novo ID {result['appointment_id']}."
+        if not result.get("application_confirmed", True):
+            message += " O HikCentral não confirmou a reaplicação do Visitor Information aos dispositivos."
+        flash(request, "message", message)
     except Exception as exc:
         audit(user["username"], "replace_reservation", str(record_id), "failed")
         flash(request, "error", str(exc)[:350])

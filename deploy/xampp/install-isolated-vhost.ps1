@@ -3,7 +3,7 @@
     [Parameter(Mandatory = $true)] [string] $ServerName,
     [Parameter(Mandatory = $true)] [string] $CertificateFile,
     [Parameter(Mandatory = $true)] [string] $CertificateKeyFile,
-    [ValidateRange(1024, 65535)] [int] $Port = 8443,
+    [ValidateRange(1024, 65535)] [int] $Port = 8444,
     [switch] $Apply,
     [switch] $AllowLocalNetwork,
     [switch] $Update
@@ -118,13 +118,14 @@ if ($ServerName -notmatch '^[A-Za-z0-9.-]+$') {
 $ApacheRoot = (Resolve-Path -LiteralPath $ApacheRoot).Path
 $httpd = Join-Path $ApacheRoot 'bin\httpd.exe'
 $mainConfig = Join-Path $ApacheRoot 'conf\httpd.conf'
+$proxyConfig = Join-Path $ApacheRoot 'conf\extra\httpd-proxy.conf'
 $includeName = 'conf/extra/httpd-apirenato.conf'
 $includeFile = Join-Path $ApacheRoot 'conf\extra\httpd-apirenato.conf'
 $template = Join-Path $PSScriptRoot 'apirenato-isolated-port.conf.example'
 $serviceName = 'Apache2.4'
 $firewallRule = "AcquaVale APIRenato HTTPS $Port"
 
-foreach ($path in @($httpd, $mainConfig, $template, $CertificateFile, $CertificateKeyFile)) {
+foreach ($path in @($httpd, $mainConfig, $proxyConfig, $template, $CertificateFile, $CertificateKeyFile)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Arquivo não encontrado: $path" }
 }
 Assert-CertificateMatchesServerName -Path $CertificateFile -Name $ServerName
@@ -151,6 +152,15 @@ $vhost = $vhost.Replace('catraca.exemplo.interno', $ServerName)
 $vhost = $vhost.Replace('C:/caminho/certificado.crt', $certPath)
 $vhost = $vhost.Replace('C:/caminho/chave-privada.key', $keyPath)
 $includeText = (Get-Content -LiteralPath $mainConfig -Raw -Encoding Default)
+$proxyConfigText = (Get-Content -LiteralPath $proxyConfig -Raw -Encoding Default)
+$prefixRule = '(?m)^([ \t]*RequestHeader set X-Forwarded-Prefix "/pms")(?: env=!APIRenato)?[ \t]*$'
+$locationRule = '(?m)^([ \t]*Header edit Location "\^/\(\?!pms/\)\(\.\*\)\$" "/pms/\$1")(?: env=!APIRenato)?[ \t]*$'
+if ([regex]::Matches($proxyConfigText, $prefixRule).Count -ne 1 -or
+    [regex]::Matches($proxyConfigText, $locationRule).Count -ne 1) {
+    throw 'Não foi possível localizar de forma única as duas regras globais de prefixo do PMS em httpd-proxy.conf; nenhuma alteração foi feita.'
+}
+$proxyConfigUpdated = [regex]::Replace($proxyConfigText, $prefixRule, '$1 env=!APIRenato')
+$proxyConfigUpdated = [regex]::Replace($proxyConfigUpdated, $locationRule, '$1 env=!APIRenato')
 $includePattern = '(?im)^\s*Include\s+"?' + [regex]::Escape($includeName) + '"?\s*$'
 $includeIsConfigured = $includeText -match $includePattern
 $includeAlreadyExists = Test-Path -LiteralPath $includeFile
@@ -194,7 +204,7 @@ Write-Host "  Configuração principal: $mainConfig"
 Write-Host '  Os sites existentes em 80/443 e o DocumentRoot não serão substituídos.'
 if ($AllowLocalNetwork) { Write-Host "  Regra de firewall: perfil ativo $($firewallProfiles -join ', ') e endereço LocalSubnet." }
 else { Write-Host '  Firewall: nenhuma regra será criada; inclua -AllowLocalNetwork para permitir estações da LAN.' }
-if ($Update) { Write-Host '  Modo atualização: somente o VirtualHost APIRenato será substituído; httpd.conf será preservado.' }
+if ($Update) { Write-Host '  Modo atualização: VirtualHost e exceção de redirecionamento APIRenato; regras do HUB permanecem ativas.' }
 
 if (-not $Apply) {
     Write-Host 'Prévia concluída. Para aplicar, repita o comando com -Apply (e, se necessário, -AllowLocalNetwork).'
@@ -215,6 +225,8 @@ $backupDir = Join-Path (Split-Path $mainConfig -Parent) "apirenato-backup-$stamp
 New-Item -ItemType Directory -Path $backupDir | Out-Null
 $mainBackup = Join-Path $backupDir 'httpd.conf'
 Copy-Item -LiteralPath $mainConfig -Destination $mainBackup
+$proxyBackup = Join-Path $backupDir 'httpd-proxy.conf'
+Copy-Item -LiteralPath $proxyConfig -Destination $proxyBackup
 $includeBackup = Join-Path $backupDir 'httpd-apirenato.conf'
 $includeCreated = $false
 $includeUpdated = $false
@@ -226,6 +238,7 @@ try {
         $includeUpdated = $true
     }
     Write-Utf8NoBom -Path $includeFile -Content $vhost
+    Write-Utf8NoBom -Path $proxyConfig -Content $proxyConfigUpdated
     if (-not $Update) {
         $includeCreated = $true
         Write-Utf8NoBom -Path $mainConfig -Content $newMainConfig
@@ -253,6 +266,7 @@ try {
 }
 catch {
     if (Test-Path -LiteralPath $mainBackup) { Copy-Item -LiteralPath $mainBackup -Destination $mainConfig -Force }
+    if (Test-Path -LiteralPath $proxyBackup) { Copy-Item -LiteralPath $proxyBackup -Destination $proxyConfig -Force }
     if ($includeUpdated -and (Test-Path -LiteralPath $includeBackup)) {
         Copy-Item -LiteralPath $includeBackup -Destination $includeFile -Force
     } elseif ($includeCreated -and (Test-Path -LiteralPath $includeFile)) {

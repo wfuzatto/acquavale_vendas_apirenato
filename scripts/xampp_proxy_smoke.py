@@ -189,7 +189,24 @@ class MockHikCentralHandler(BaseHTTPRequestHandler):
                 "appointRecordId": appointment_id, "visitorId": visitor_id,
                 "appointStartTime": payload["appointStartTime"],
                 "appointEndTime": payload["appointEndTime"],
-                "VisitorInfoList": [{"VisitorInfo": dict(profile)}], "appointStatus": "0"}
+                "VisitorInfoList": [{"VisitorInfo": dict(profile)}],
+                "accessInfo": payload["accessInfo"], "appointStatus": "0"}
+            return {"appointRecordId": appointment_id, "visitorId": visitor_id}
+        if path.endswith("/visitor/v2/appointment/update"):
+            old_id = str(payload["appointRecordId"])
+            old = server.appointments.pop(old_id)
+            info = payload["visitorInfoList"][0]["VisitorInfo"]
+            visitor_id = str(old["visitorId"])
+            profile = {**server.profiles[visitor_id], **info, "visitorId": visitor_id}
+            server.profiles[visitor_id] = profile
+            appointment_id = f"qa-appointment-{server.next_appointment_id}"
+            server.next_appointment_id += 1
+            server.appointments[appointment_id] = {
+                "appointRecordId": appointment_id, "visitorId": visitor_id,
+                "appointStartTime": payload["appointStartTime"],
+                "appointEndTime": payload["appointEndTime"],
+                "VisitorInfoList": [{"VisitorInfo": dict(profile)}],
+                "accessInfo": payload["accessInfo"], "appointStatus": "0"}
             return {"appointRecordId": appointment_id, "visitorId": visitor_id}
         if path.endswith("/visitor/v1/appointment/appointmentlist"):
             start = dt.datetime.fromisoformat(payload["appointStartTime"])
@@ -231,7 +248,8 @@ class MockHikCentralHandler(BaseHTTPRequestHandler):
             return {"personId": str(payload["personId"]),
                     "personGivenName": profile.get("visitorGivenName", ""),
                     "personFamilyName": profile.get("visitorFamilyName", ""),
-                    "remark": profile.get("remark", ""), "cards": profile.get("cards", [])}
+                    "remark": profile.get("remark", ""), "cards": profile.get("cards", []),
+                    "personPhoto": ({"picUri": "qa-face-uri"} if profile.get("faces") else {})}
         raise ValueError(f"Endpoint inesperado no mock: {path}")
 
 
@@ -267,8 +285,9 @@ def apache_config(root: Path, port: int, backend_port: int, temp: Path,
     quote = lambda path: str(path).replace("\\", "/")
     modules = root / "modules"
     vhost = vhost_template.read_text(encoding="utf-8")
-    vhost = (vhost.replace("Listen 8443", f"Listen 127.0.0.1:{port}")
+    vhost = (re.sub(r"(?m)^Listen\s+\d+\s*$", f"Listen 127.0.0.1:{port}", vhost)
              .replace("<VirtualHost *:8443>", f"<VirtualHost 127.0.0.1:{port}>")
+             .replace("<VirtualHost *:8444>", f"<VirtualHost 127.0.0.1:{port}>")
              .replace("catraca.exemplo.interno", "127.0.0.1")
              .replace("C:/caminho/certificado.crt", quote(cert_path))
              .replace("C:/caminho/chave-privada.key", quote(key_path))
@@ -284,6 +303,7 @@ LoadModule authz_core_module "{quote(modules / 'mod_authz_core.so')}"
 LoadModule authz_host_module "{quote(modules / 'mod_authz_host.so')}"
 LoadModule log_config_module "{quote(modules / 'mod_log_config.so')}"
 LoadModule headers_module "{quote(modules / 'mod_headers.so')}"
+LoadModule env_module "{quote(modules / 'mod_env.so')}"
 LoadModule rewrite_module "{quote(modules / 'mod_rewrite.so')}"
 LoadModule proxy_module "{quote(modules / 'mod_proxy.so')}"
 LoadModule proxy_http_module "{quote(modules / 'mod_proxy_http.so')}"
@@ -446,6 +466,7 @@ def main() -> int:
                     "csrf": csrf_from(registration_page),
                     "submission_token": hidden_value(registration_page, "submission_token"),
                     "first_name": "QA", "last_name": "Visitante", "visitor_group": "QA Grupo Vale",
+                    "gender": "1",
                     "level_id": "qa-level-1", "level_name": "QA Level Vale", "apartment": "QA-101",
                     "reservation_code": "", "entry_date": arrival.isoformat(),
                     "exit_date": departure.isoformat(), "card_number": "QASMOKE01",
@@ -453,7 +474,8 @@ def main() -> int:
                 with post_form(opener, registration_url, registration_fields,
                                {"photo": ("qa-face.jpg", b"\xff\xd8\xffqa-facial-data", "image/jpeg")}) as response:
                     if not response.geturl().endswith("/records"):
-                        raise RuntimeError("O cadastro integrado não concluiu no histórico.")
+                        raise RuntimeError("O cadastro integrado não concluiu no histórico: "
+                                           f"{response.geturl()} · {response.read().decode('utf-8')[:1200]}")
                     records_page = response.read().decode("utf-8")
                 if "QA Visitante" not in records_page:
                     raise RuntimeError("O cadastro integrado não apareceu no histórico.")
@@ -489,6 +511,12 @@ def main() -> int:
                 if profile.get("faces") != [{"faceData": base64.b64encode(updated_face).decode("ascii")}]:
                     raise RuntimeError("A substituição da foto não foi confirmada.")
 
+                with closing(sqlite3.connect(temp / "qa.sqlite3")) as database:
+                    edited_names = database.execute(
+                        "SELECT first_name,last_name,apartment FROM records WHERE id=?", (record_id,)).fetchone()
+                if edited_names != ("QA-Teste", "Visitante-Teste", "QA-101-Teste"):
+                    raise RuntimeError(f"A edição não foi persistida no histórico: {edited_names}")
+
                 new_arrival, new_departure = arrival + dt.timedelta(days=1), departure + dt.timedelta(days=1)
                 with opener.open(edit_url, timeout=3) as response:
                     edit_page = response.read()
@@ -505,7 +533,9 @@ def main() -> int:
                 new_appointment_id = record[0]
                 if (new_appointment_id == old_appointment_id or old_appointment_id in mock.appointments
                         or new_appointment_id not in mock.appointments):
-                    raise RuntimeError("A substituição não removeu a reserva antiga e criou outra.")
+                    raise RuntimeError("A edição via API não renovou e confirmou o ID da reserva.")
+                if mock.appointments[new_appointment_id]["visitorId"] != visitor_id:
+                    raise RuntimeError("A edição da reserva alterou indevidamente o Visitor ID.")
                 if (record[1][:10], record[2][:10], record[3], record[4]) != (
                         new_arrival.isoformat(), new_departure.isoformat(), "QA-202-Teste", "QA Grupo Serra"):
                     raise RuntimeError("As novas datas, apartamento ou grupo não foram persistidos.")
@@ -514,7 +544,8 @@ def main() -> int:
                 with opener.open(filtered_url, timeout=10) as response:
                     search_page = response.read().decode("utf-8")
                 if "QA-Teste Visitante-Teste" not in search_page:
-                    raise RuntimeError("A busca integrada por entrada/saída/apartamento não encontrou a reserva nova.")
+                    raise RuntimeError("A busca integrada por entrada/saída/apartamento não encontrou a reserva nova: "
+                                       f"{search_page[-1000:]}")
 
                 with opener.open(edit_url, timeout=3) as response:
                     edit_page = response.read()
