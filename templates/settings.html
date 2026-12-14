@@ -12,7 +12,7 @@
 <label>CPF de integração<input name="renato_cpf" value="" placeholder="{% if 'renato_cpf' in secret_saved %}Credencial salva — em branco mantém{% else %}Informe o CPF de integração{% endif %}"></label>
 <label>Senha de integração<input type="password" name="renato_password" value="" placeholder="{% if 'renato_password' in secret_saved %}Credencial salva — em branco mantém{% else %}Informe a senha de integração{% endif %}"></label>
 <h2 class="wide">Padrões de cadastro</h2>
-<label>Grupo Visitor inicial<input name="preferred_group" value="{{ values.get('preferred_group','') }}"></label>
+<label>Grupo Visitor inicial<select name="preferred_group"><option value="">Sem grupo padrão</option>{% for group in groups %}<option value="{{ group.value }}" {% if values.get('preferred_group','') == group.value %}selected{% endif %}>{{ group.value }}</option>{% endfor %}</select>{% if not groups %}<small class="field-hint">Sincronize os grupos na seção HikCentral para carregar as opções.</small>{% endif %}</label>
 <label>Validade diária — início<input type="time" name="validity_start" value="{{ values.get('validity_start','00:00:00')[:5] }}" step="1"></label>
 <label>Validade diária — fim<input type="time" name="validity_end" value="{{ values.get('validity_end','23:59:59')[:5] }}" step="1"></label>
 <h2 class="wide">Vínculos e ingressos</h2>

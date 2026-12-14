@@ -192,6 +192,11 @@ def settings_save(request: Request, user=Depends(current_user), csrf: str = Form
         validity_end = parse_daily_time(validity_end).isoformat()
         parse_group_level_map(group_level_map)
         parse_ticket_rules(ticket_rules)
+        with connect() as db:
+            allowed_groups = {row[0] for row in db.execute(
+                "SELECT value FROM settings WHERE name LIKE 'group:%'").fetchall()}
+        if preferred_group and preferred_group not in allowed_groups:
+            raise ValueError("Selecione um Grupo Visitor sincronizado do HikCentral.")
         set_values({"hik_url": hik_url, "hik_key": hik_key, "hik_secret": hik_secret,
             "hik_ca_file": hik_ca_file, "renato_token_url": renato_token_url,
             "renato_reservation_url": renato_reservation_url, "renato_cpf": renato_cpf,

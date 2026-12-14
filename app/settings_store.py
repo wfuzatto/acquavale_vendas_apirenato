@@ -23,7 +23,7 @@ def set_values(values: dict[str, str]) -> None:
     with transaction() as db:
         for name, value in values.items():
             value = str(value or "").strip()
-            if not value:
+            if not value and name in SECRET_FIELDS:
                 continue
             secret = name in SECRET_FIELDS
             saved = crypt.encrypt(value.encode()).decode() if secret else value

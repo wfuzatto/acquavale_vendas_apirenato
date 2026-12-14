@@ -68,6 +68,40 @@ def test_first_setup_login_and_configuration_screen(db_path, monkeypatch):
         assert lookup.json()["guest_name"] == "QA Teste"
 
 
+def test_default_visitor_group_is_selected_from_synced_hikcentral_groups(db_path, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
+    from app.settings_store import get_values, set_values
+    with TestClient(app) as client:
+        setup = client.get("/setup")
+        client.post("/setup", data={"csrf": csrf_from(setup), "username": "qa-groups",
+                                     "password": "long-test-password"})
+        set_values({"group:group-1": "Hóspedes Vale", "group:group-2": "Hóspedes Serra",
+                    "preferred_group": "Hóspedes Serra"})
+
+        settings = client.get("/settings")
+        assert '<select name="preferred_group">' in settings.text
+        assert 'value="Hóspedes Vale"' in settings.text
+        assert 'value="Hóspedes Serra" selected' in settings.text
+        assert '<input name="preferred_group"' not in settings.text
+
+        saved = client.post("/settings", data={"csrf": csrf_from(settings),
+            "preferred_group": "Hóspedes Vale"}, follow_redirects=False)
+        assert saved.status_code == 303
+        assert get_values()["preferred_group"] == "Hóspedes Vale"
+
+        settings = client.get("/settings")
+        rejected = client.post("/settings", data={"csrf": csrf_from(settings),
+            "preferred_group": "Grupo que não veio do HikCentral"}, follow_redirects=False)
+        assert rejected.status_code == 303
+        assert get_values()["preferred_group"] == "Hóspedes Vale"
+
+        settings = client.get("/settings")
+        cleared = client.post("/settings", data={"csrf": csrf_from(settings),
+            "preferred_group": ""}, follow_redirects=False)
+        assert cleared.status_code == 303
+        assert get_values()["preferred_group"] == ""
+
+
 def test_settings_show_global_hikcentral_visitor_application_status(db_path, monkeypatch):
     monkeypatch.setattr(config, "SESSION_SECRET", "test-session-key-long-enough-123456789")
     fake = type("Hik", (), {"visitor_application_status": lambda _self: {

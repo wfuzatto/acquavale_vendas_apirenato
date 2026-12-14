@@ -10,3 +10,10 @@ def test_secret_settings_are_encrypted_and_round_trip(db_path):
         stored = db.execute("SELECT value,encrypted FROM settings WHERE name='hik_secret'").fetchone()
     assert stored["encrypted"] == 1
     assert stored["value"] != "super-secret"
+
+
+def test_empty_secret_keeps_saved_value_while_empty_default_clears_it(db_path):
+    set_values({"hik_secret": "saved-secret", "preferred_group": "Hóspedes Vale"})
+    set_values({"hik_secret": "", "preferred_group": ""})
+    assert get_values()["hik_secret"] == "saved-secret"
+    assert get_values()["preferred_group"] == ""
